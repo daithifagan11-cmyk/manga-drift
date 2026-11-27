@@ -1,6 +1,8 @@
 class_name DriftCar
 extends VehicleBody3D
 
+const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+
 signal drift_updated(info: Dictionary)
 signal combo_increased(new_multiplier: int)
 signal wall_hit()
@@ -80,10 +82,12 @@ var _had_hard_throttle: bool = false
 var _turbo_flutter_cooldown: float = 0.0
 
 const SKID_MAX_MARKS: int = 800
+var _skid_cap: int = SKID_MAX_MARKS
 var _skid_pool: MultiMeshInstance3D
 var _skid_write_idx: int = 0
 var _skid_active_count: int = 0
 var _wheel_skid_state: Dictionary = {}
+var _prewarmed: bool = false
 
 # Horn audio player & cooldown
 var horn_audio: AudioStreamPlayer3D
@@ -109,12 +113,15 @@ func _ready() -> void:
 	max_contacts_reported = 4
 	body_entered.connect(_on_body_entered)
 	stage_time_left = stage_duration
+	_skid_cap = 240 if WebPerfUtils.is_web() else SKID_MAX_MARKS
 	_setup_tire_smoke()
 	_setup_car_horn()
 	_setup_turbo_flutter()
 	_setup_visual_lighting()
 	_setup_enhanced_car_visuals()
+	WebPerfUtils.optimize_lights_for_web(self)
 	neon_underglow = get_node_or_null("NeonUnderglow")
+	call_deferred("_prewarm_effects")
 
 	if is_split_screen:
 		# In split screen, dedicated SubViewport cameras and HUDs are used
@@ -510,6 +517,10 @@ func _setup_tire_smoke() -> void:
 				smoke_left = smoke_node
 			else:
 				smoke_right = smoke_node
+	var web_smoke_amount: int = 28 if WebPerfUtils.is_web() else 80
+	for s in [smoke_left, smoke_right]:
+		if s != null:
+			s.amount = web_smoke_amount
 
 func _apply_speed_upgrade() -> void:
 	var base_speed_kmh: float = 60.0
@@ -614,14 +625,63 @@ func _setup_enhanced_car_visuals() -> void:
 		paint_mat.clearcoat = 1.0
 		car_mesh.material_override = paint_mat
 
-	# Neon Underglow Light
-	var underglow := OmniLight3D.new()
-	underglow.name = "NeonUnderglow"
-	underglow.light_color = Color(0.2, 0.6, 1.0) # Electric Cyan
-	underglow.light_energy = 2.5
-	underglow.omni_range = 3.5
-	underglow.position = Vector3(0, -0.3, 0)
-	add_child(underglow)
+	# Neon Underglow Light (disabled on WebGL to save per-frame point-light fill rate)
+	if not WebPerfUtils.is_web():
+		var underglow := OmniLight3D.new()
+		underglow.name = "NeonUnderglow"
+		underglow.light_color = Color(0.2, 0.6, 1.0) # Electric Cyan
+		underglow.light_energy = 2.5
+		underglow.omni_range = 3.5
+		underglow.position = Vector3(0, -0.3, 0)
+		add_child(underglow)
+
+func _prewarm_effects() -> void:
+	if _prewarmed or not is_inside_tree() or get_tree() == null:
+		return
+	_prewarmed = true
+
+	# 1. Pre-warm SkidMarksPool shader/MultiMesh with 1 degenerate quad
+	var pool := _ensure_skid_pool()
+	var warmed_skid: bool = false
+	if pool != null and pool.multimesh != null and _skid_active_count == 0:
+		pool.multimesh.set_instance_transform(0, Transform3D(Basis().scaled(Vector3.ZERO), Vector3(0.0, -50.0, 0.0)))
+		pool.multimesh.visible_instance_count = 1
+		warmed_skid = true
+
+	# 2. Pre-warm rear tire smoke GPUParticles3D pipelines at micro-scale
+	var smoke_nodes: Array[GPUParticles3D] = []
+	for s in [smoke_left, smoke_right]:
+		if s != null and not s.emitting:
+			s.scale = Vector3(0.0001, 0.0001, 0.0001)
+			s.amount_ratio = 0.1
+			s.emitting = true
+			smoke_nodes.append(s)
+
+	# 3. Pre-warm Onomatopoeia Label3D font atlas off-screen
+	var warmup_popup: Node3D = null
+	if onomatopoeia_scene != null:
+		warmup_popup = onomatopoeia_scene.instantiate() as Node3D
+		if warmup_popup != null:
+			warmup_popup.visible = false
+			add_child(warmup_popup)
+			warmup_popup.global_position = Vector3(0.0, -500.0, 0.0)
+
+	await get_tree().process_frame
+	if is_inside_tree() and get_tree() != null:
+		await get_tree().process_frame
+
+	if warmup_popup != null and is_instance_valid(warmup_popup):
+		warmup_popup.queue_free()
+
+	for s in smoke_nodes:
+		if is_instance_valid(s):
+			s.scale = Vector3.ONE
+			if _slip_speed <= 2.5:
+				s.emitting = false
+				s.amount_ratio = 1.0
+
+	if warmed_skid and pool != null and is_instance_valid(pool) and pool.multimesh != null and _skid_active_count == 0:
+		pool.multimesh.visible_instance_count = 0
 
 func _ensure_skid_pool() -> MultiMeshInstance3D:
 	if _skid_pool != null and is_instance_valid(_skid_pool):
@@ -640,7 +700,7 @@ func _ensure_skid_pool() -> MultiMeshInstance3D:
 
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.instance_count = SKID_MAX_MARKS
+	mm.instance_count = _skid_cap
 	mm.visible_instance_count = 0
 	mm.mesh = plane
 
@@ -710,8 +770,8 @@ func _stamp_skid_segment(from_pos: Vector3, to_pos: Vector3, ground_normal: Vect
 
 	var mm := pool.multimesh
 	mm.set_instance_transform(_skid_write_idx, Transform3D(basis, mid))
-	_skid_write_idx = (_skid_write_idx + 1) % SKID_MAX_MARKS
-	_skid_active_count = mini(_skid_active_count + 1, SKID_MAX_MARKS)
+	_skid_write_idx = (_skid_write_idx + 1) % _skid_cap
+	_skid_active_count = mini(_skid_active_count + 1, _skid_cap)
 	mm.visible_instance_count = _skid_active_count
 
 func _create_smoke_particles(p_name: String) -> GPUParticles3D:

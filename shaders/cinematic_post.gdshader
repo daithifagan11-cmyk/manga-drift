@@ -1,6 +1,6 @@
 shader_type canvas_item;
 
-uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D screen_texture : hint_screen_texture, filter_linear;
 uniform float vignette_intensity : hint_range(0.0, 1.0) = 0.42;
 uniform float vignette_opacity : hint_range(0.0, 1.0) = 0.55;
 uniform float chromatic_aberration : hint_range(0.0, 0.02) = 0.0035;

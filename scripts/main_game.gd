@@ -1,6 +1,8 @@
 class_name MainGame
 extends Control
 
+const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+
 @export_file("*.tscn") var level_scene_path: String = "res://scenes/ebisu_level.tscn"
 @export_file("*.tscn") var car1_scene_path: String = "res://scenes/drift_car.tscn"
 @export_file("*.tscn") var car2_scene_path: String = "res://scenes/car_rx7_fd.tscn"
@@ -55,6 +57,7 @@ func _setup_split_screen() -> void:
 	var level_scene = load(level_scene_path) as PackedScene
 	var level = level_scene.instantiate()
 	sub_viewport1.add_child(level)
+	WebPerfUtils.optimize_scene_for_web(level)
 
 	# 3. Share world_3d with SubViewport2
 	sub_viewport2.world_3d = sub_viewport1.find_world_3d()

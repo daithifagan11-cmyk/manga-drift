@@ -112,6 +112,8 @@ func _process(delta: float) -> void:
 		_current_offset = _current_offset.lerp(_target_offset, delta * 5.0)
 		_speed_lines_mat.set_shader_parameter("intensity", _current_intensity)
 		_speed_lines_mat.set_shader_parameter("center_offset", _current_offset)
+		if speed_lines_rect != null:
+			speed_lines_rect.visible = _current_intensity > 0.005
 
 	# Update bottom-right speedometer every frame directly from car
 	if car != null and speedometer_label != null:

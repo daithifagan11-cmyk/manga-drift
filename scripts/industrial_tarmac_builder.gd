@@ -1,6 +1,8 @@
 class_name IndustrialTarmacBuilder
 extends Node3D
 
+const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+
 var clipping_zone_scene: PackedScene = preload("res://scenes/clipping_zone.tscn")
 
 func _ready() -> void:
@@ -49,22 +51,23 @@ func _configure_environment() -> void:
 		env.tonemap_exposure = 1.25
 		env.tonemap_white = 5.5
 		
-		# High-quality Bloom and Glow
-		env.glow_enabled = true
-		env.glow_bloom = 1.6
-		env.glow_hdr_threshold = 0.85
-		env.glow_intensity = 0.75
-		
-		# SSAO & SSR for wet surface reflections
-		env.ssao_enabled = true
-		env.ssao_radius = 2.0
-		env.ssao_intensity = 2.2
-		env.ssao_power = 1.4
-		env.ssr_enabled = true
-		env.ssr_max_steps = 64
-		env.ssr_fade_in = 0.15
-		env.ssr_fade_out = 2.0
-		env.ssr_depth_tolerance = 0.2
+		if not WebPerfUtils.is_web():
+			# High-quality Bloom and Glow
+			env.glow_enabled = true
+			env.glow_bloom = 1.6
+			env.glow_hdr_threshold = 0.85
+			env.glow_intensity = 0.75
+			
+			# SSAO & SSR for wet surface reflections
+			env.ssao_enabled = true
+			env.ssao_radius = 2.0
+			env.ssao_intensity = 2.2
+			env.ssao_power = 1.4
+			env.ssr_enabled = true
+			env.ssr_max_steps = 64
+			env.ssr_fade_in = 0.15
+			env.ssr_fade_out = 2.0
+			env.ssr_depth_tolerance = 0.2
 		
 		env.fog_enabled = true
 		env.fog_light_color = Color(0.08, 0.12, 0.22)
@@ -75,6 +78,10 @@ func _configure_environment() -> void:
 		dir_light.light_color = Color(0.76, 0.85, 0.98)
 		dir_light.light_energy = 0.75
 		dir_light.shadow_enabled = true
+
+	if world_env != null:
+		WebPerfUtils.optimize_environment_for_web(world_env.environment)
+	WebPerfUtils.optimize_lights_for_web(get_tree().root)
 
 func _build_industrial_compound() -> void:
 	# 1. Massive Open Concrete Tarmac Playground with puddles & reflections
@@ -442,6 +449,8 @@ func _spawn_distant_treelines() -> void:
 		var pos := Vector3(330.0, 0.0, float(i) * 16.0)
 		_set_tree_instance(mm_trunks, mm_canopies, tree_idx, pos)
 		tree_idx += 1
+
+	WebPerfUtils.disable_shadows_on_subtree(tree_root)
 
 func _set_tree_instance(mm_t: MultiMeshInstance3D, mm_c: MultiMeshInstance3D, idx: int, pos: Vector3) -> void:
 	var tf_t := Transform3D(Basis.IDENTITY, pos + Vector3(0.0, 2.5, 0.0))

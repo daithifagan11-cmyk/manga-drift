@@ -1,6 +1,8 @@
 class_name MainMenu
 extends Node3D
 
+const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+
 @export var target_scene_path: String = "res://scenes/test_arena.tscn"
 
 # Static variables accessible across scenes
@@ -125,6 +127,7 @@ var _loading_map_name: String = "TOUGE PASS"
 var menu_music: AudioStreamPlayer
 
 func _ready() -> void:
+	WebPerfUtils.optimize_scene_for_web(self)
 	# Configure camera initial state
 	if camera != null:
 		_initial_cam_pos = camera.position

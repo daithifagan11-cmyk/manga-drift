@@ -1,5 +1,7 @@
 extends Node
 
+const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+
 signal money_changed(new_amount: int)
 
 const COIN_SCENE_PATH: String = "res://scenes/coin_pickup.tscn"
@@ -9,10 +11,21 @@ var player_money: int = 0
 var save_path: String = "user://player_wallet.save"
 var _coin_scene: PackedScene
 var _coin_sfx_stream: AudioStreamWAV
+var _sfx_pool: Array[AudioStreamPlayer] = []
+var _sfx_pool_idx: int = 0
 
 func _ready() -> void:
 	load_wallet()
 	_coin_sfx_stream = _create_coin_pickup_sound()
+	if ResourceLoader.exists(COIN_SCENE_PATH):
+		_coin_scene = load(COIN_SCENE_PATH) as PackedScene
+	var pool_size: int = 4 if WebPerfUtils.is_web() else MAX_ACTIVE_SFX_PLAYERS
+	for i in range(pool_size):
+		var sfx := AudioStreamPlayer.new()
+		sfx.stream = _coin_sfx_stream
+		sfx.volume_db = -4.0
+		add_child(sfx)
+		_sfx_pool.append(sfx)
 
 func add_money(amount: int) -> void:
 	if amount <= 0:
@@ -44,16 +57,11 @@ func load_wallet() -> void:
 			file.close()
 
 func play_coin_pickup_sfx() -> void:
-	if _coin_sfx_stream == null or not is_inside_tree():
+	if _coin_sfx_stream == null or not is_inside_tree() or _sfx_pool.is_empty():
 		return
-	if get_child_count() >= MAX_ACTIVE_SFX_PLAYERS:
-		return
-	var sfx := AudioStreamPlayer.new()
-	sfx.stream = _coin_sfx_stream
+	var sfx: AudioStreamPlayer = _sfx_pool[_sfx_pool_idx]
+	_sfx_pool_idx = (_sfx_pool_idx + 1) % _sfx_pool.size()
 	sfx.pitch_scale = randf_range(0.96, 1.04)
-	sfx.volume_db = -4.0
-	sfx.finished.connect(sfx.queue_free)
-	add_child(sfx)
 	sfx.play()
 
 func spawn_coins_along_curve(parent: Node3D, curve: Curve3D, step: float = 28.0, start_offset: float = 20.0, y_offset: float = 0.0, min_spacing: float = 5.0) -> int:

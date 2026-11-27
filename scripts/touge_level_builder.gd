@@ -1,6 +1,8 @@
 class_name TougeLevelBuilder
 extends Node3D
 
+const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+
 @export var road_width: float = 13.0
 @export var guardrail_height: float = 0.72
 
@@ -62,47 +64,48 @@ func _configure_twilight_environment() -> void:
 		env.tonemap_exposure = 1.25
 		env.tonemap_white = 5.8
 		
-		# High-quality Bloom and Glow
-		env.glow_enabled = true
-		env.glow_normalized = true
-		env.glow_intensity = 0.75
-		env.glow_bloom = 1.6
-		env.glow_hdr_threshold = 0.85
-		env.glow_hdr_scale = 2.0
-		env.glow_hdr_luminance_cap = 16.0
-		
-		# SSAO & SSR for deep contact shadows and wet tarmac reflections
-		env.ssao_enabled = true
-		env.ssao_radius = 2.4
-		env.ssao_intensity = 2.4
-		env.ssao_power = 1.5
-		env.ssao_detail = 1.2
-		env.ssao_horizon = 0.08
-		env.ssao_sharpness = 0.98
+		if not WebPerfUtils.is_web():
+			# High-quality Bloom and Glow
+			env.glow_enabled = true
+			env.glow_normalized = true
+			env.glow_intensity = 0.75
+			env.glow_bloom = 1.6
+			env.glow_hdr_threshold = 0.85
+			env.glow_hdr_scale = 2.0
+			env.glow_hdr_luminance_cap = 16.0
+			
+			# SSAO & SSR for deep contact shadows and wet tarmac reflections
+			env.ssao_enabled = true
+			env.ssao_radius = 2.4
+			env.ssao_intensity = 2.4
+			env.ssao_power = 1.5
+			env.ssao_detail = 1.2
+			env.ssao_horizon = 0.08
+			env.ssao_sharpness = 0.98
 
-		env.ssr_enabled = true
-		env.ssr_max_steps = 128
-		env.ssr_fade_in = 0.1
-		env.ssr_fade_out = 2.4
-		env.ssr_depth_tolerance = 0.3
-		
-		# Volumetric Fog: dense atmospheric haze with light shafts
-		env.volumetric_fog_enabled = true
-		env.volumetric_fog_density = 0.025
-		env.volumetric_fog_albedo = Color(0.16, 0.22, 0.34)
-		env.volumetric_fog_emission = Color(0.025, 0.035, 0.06)
-		env.volumetric_fog_emission_energy = 0.9
-		env.volumetric_fog_gi_inject = 1.0
-		env.volumetric_fog_anisotropy = 0.35
-		env.volumetric_fog_length = 350.0
-		env.volumetric_fog_ambient_inject = 0.45
-		env.volumetric_fog_sky_affect = 0.25
+			env.ssr_enabled = true
+			env.ssr_max_steps = 128
+			env.ssr_fade_in = 0.1
+			env.ssr_fade_out = 2.4
+			env.ssr_depth_tolerance = 0.3
+			
+			# Volumetric Fog: dense atmospheric haze with light shafts
+			env.volumetric_fog_enabled = true
+			env.volumetric_fog_density = 0.025
+			env.volumetric_fog_albedo = Color(0.16, 0.22, 0.34)
+			env.volumetric_fog_emission = Color(0.025, 0.035, 0.06)
+			env.volumetric_fog_emission_energy = 0.9
+			env.volumetric_fog_gi_inject = 1.0
+			env.volumetric_fog_anisotropy = 0.35
+			env.volumetric_fog_length = 350.0
+			env.volumetric_fog_ambient_inject = 0.45
+			env.volumetric_fog_sky_affect = 0.25
 
-		# Cinematic Color Grading Adjustments
-		env.adjustment_enabled = true
-		env.adjustment_brightness = 1.08
-		env.adjustment_contrast = 1.12
-		env.adjustment_saturation = 1.25
+			# Cinematic Color Grading Adjustments
+			env.adjustment_enabled = true
+			env.adjustment_brightness = 1.08
+			env.adjustment_contrast = 1.12
+			env.adjustment_saturation = 1.25
 
 	var dir_light := get_tree().root.find_child("DirectionalLight3D", true, false) as DirectionalLight3D
 	if dir_light:
@@ -110,6 +113,10 @@ func _configure_twilight_environment() -> void:
 		dir_light.light_energy = 0.75
 		dir_light.shadow_enabled = true
 		dir_light.light_volumetric_fog_energy = 1.5
+
+	if world_env != null:
+		WebPerfUtils.optimize_environment_for_web(world_env.environment)
+	WebPerfUtils.optimize_lights_for_web(get_tree().root)
 
 var _switchback_curve: Curve3D = null
 
@@ -214,9 +221,10 @@ func _extrude_csg(n_name: String, poly: PackedVector2Array, col: Color, rough: f
 	add_child(csg)
 
 func _spawn_streetlamps_and_foliage(curve: Curve3D, hw: float) -> void:
+	var is_web := WebPerfUtils.is_web()
 	var total_len: float = curve.get_baked_length()
 	var d: float = 6.0
-	var tree_step: float = 5.5
+	var tree_step: float = 13.0 if is_web else 5.5
 	var last_lamp_dist: float = -999.0
 	var lamp_idx: int = 0
 	
@@ -249,14 +257,15 @@ func _spawn_streetlamps_and_foliage(curve: Curve3D, hw: float) -> void:
 	outline_mat.render_priority = 1
 
 	var trunk_mat := ForestUtils.create_pine_bark_material()
-	trunk_mat.next_pass = outline_mat
-
 	var pine_mat := ForestUtils.create_pine_needle_material()
-	pine_mat.next_pass = outline_mat
+	if not is_web:
+		trunk_mat.next_pass = outline_mat
+		pine_mat.next_pass = outline_mat
 
 	var bush_mat := ShaderMaterial.new()
 	bush_mat.shader = manga_ink_shader
-	bush_mat.next_pass = outline_mat
+	if not is_web:
+		bush_mat.next_pass = outline_mat
 	bush_mat.set_shader_parameter("albedo_color", Color(0.06, 0.14, 0.09, 1.0))
 	bush_mat.set_shader_parameter("enable_screentone", true)
 	bush_mat.set_shader_parameter("screentone_density", 120.0)
@@ -302,8 +311,10 @@ func _spawn_streetlamps_and_foliage(curve: Curve3D, hw: float) -> void:
 	var min_clearance: float = (road_width * 0.5) + 6.0 # Extra safety margin
 	var baked_pts: PackedVector3Array = curve.get_baked_points()
 
-	# 3 Depth Rows: row 1 starts outside clearance at hw + 6.2m, row 2 at hw + 11.5m, row 3 at hw + 17.5m
-	var row_depths: Array[float] = [6.2, 11.5, 17.5]
+	# Depth Rows: full 3 rows on desktop, 1 clean roadside row on WebGL2
+	var row_depths: Array[float] = [6.5]
+	if not is_web:
+		row_depths = [6.2, 11.5, 17.5]
 
 	while d < total_len - 6.0:
 		var xf: Transform3D = curve.sample_baked_with_rotation(d, true)
@@ -312,7 +323,7 @@ func _spawn_streetlamps_and_foliage(curve: Curve3D, hw: float) -> void:
 		if d - last_lamp_dist >= 28.0:
 			last_lamp_dist = d
 			var lamp_side: float = 1.0 if (lamp_idx % 2 == 0) else -1.0
-			_spawn_single_streetlamp(lamps_node, xf, hw, lamp_side, pole_mesh, head_mesh)
+			_spawn_single_streetlamp(lamps_node, xf, hw, lamp_side, pole_mesh, head_mesh, lamp_idx)
 			lamp_idx += 1
 
 		# Spawn 3 depth rows of trees on BOTH sides of the road
@@ -366,6 +377,8 @@ func _spawn_streetlamps_and_foliage(curve: Curve3D, hw: float) -> void:
 
 		d += tree_step
 
+	WebPerfUtils.disable_shadows_on_subtree(forest_node)
+
 func _build_stylized_cedar_tree(trunk_m: Mesh, tier1_m: Mesh, tier2_m: Mesh, scale_factor: float) -> Node3D:
 	var tree := Node3D.new()
 	
@@ -398,7 +411,7 @@ func _build_hillside_bush(bush_m: Mesh, scale_factor: float) -> Node3D:
 	bush.rotation.y = randf_range(0.0, TAU)
 	return bush
 
-func _spawn_single_streetlamp(parent: Node3D, xf: Transform3D, hw: float, side: float, pole_m: Mesh, head_m: Mesh) -> void:
+func _spawn_single_streetlamp(parent: Node3D, xf: Transform3D, hw: float, side: float, pole_m: Mesh, head_m: Mesh, lamp_idx: int = 0) -> void:
 	var pole := MeshInstance3D.new()
 	pole.mesh = pole_m
 	pole.global_transform = xf * Transform3D(Basis.IDENTITY, Vector3(side * (hw + 0.6), 2.9, 0))
@@ -408,14 +421,21 @@ func _spawn_single_streetlamp(parent: Node3D, xf: Transform3D, hw: float, side: 
 	head.mesh = head_m
 	head.global_transform = xf * Transform3D(Basis.IDENTITY, Vector3(side * (hw - 0.2), 5.7, 0))
 	parent.add_child(head)
+
+	var is_web := WebPerfUtils.is_web()
+	if is_web:
+		pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if lamp_idx % 3 != 0:
+			return
 	
 	var omni := OmniLight3D.new()
 	omni.light_color = Color(1.0, 0.68, 0.28)
 	omni.light_energy = 2.6
 	omni.omni_range = 26.0
 	omni.omni_attenuation = 1.3
-	omni.light_volumetric_fog_energy = 2.2
-	omni.shadow_enabled = true
+	omni.light_volumetric_fog_energy = 0.0 if is_web else 2.2
+	omni.shadow_enabled = not is_web
 	omni.global_transform = xf * Transform3D(Basis.IDENTITY, Vector3(side * (hw - 1.0), 5.2, 0))
 	parent.add_child(omni)
 
@@ -565,7 +585,8 @@ func _build_touge_background_mountain() -> void:
 	ridge_root.add_child(mountain_wall)
 
 func _fill_platform_with_forest(curve: Curve3D, hw: float) -> void:
-	var tree_count: int = 2500
+	var is_web := WebPerfUtils.is_web()
+	var tree_count: int = 750 if is_web else 2500
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
 
@@ -599,7 +620,7 @@ func _fill_platform_with_forest(curve: Curve3D, hw: float) -> void:
 	add_child(mm_canopies)
 
 	# 3D Tree Stumps scattered on platform and along track margins
-	var stump_count: int = 400
+	var stump_count: int = 120 if is_web else 400
 	var stump_mesh := ForestUtils.create_tree_stump_mesh()
 	var mm_stumps := MultiMeshInstance3D.new()
 	mm_stumps.name = "PlatformForestStumps"
@@ -607,6 +628,9 @@ func _fill_platform_with_forest(curve: Curve3D, hw: float) -> void:
 	mm_stumps.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	mm_stumps.multimesh.mesh = stump_mesh
 	add_child(mm_stumps)
+	WebPerfUtils.disable_shadows_on_subtree(mm_trunks)
+	WebPerfUtils.disable_shadows_on_subtree(mm_canopies)
+	WebPerfUtils.disable_shadows_on_subtree(mm_stumps)
 
 	var baked_pts: PackedVector3Array = curve.get_baked_points()
 	# Ensure trees and stumps stay strictly off the asphalt road

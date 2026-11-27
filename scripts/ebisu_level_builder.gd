@@ -1,6 +1,8 @@
 class_name EbisuLevelBuilder
 extends Node3D
 
+const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+
 @export var road_width: float = 16.0
 @export var curb_width: float = 1.0
 
@@ -48,47 +50,48 @@ func _configure_environment() -> void:
 		env.tonemap_exposure = 1.25
 		env.tonemap_white = 5.8
 		
-		# High-quality Bloom and Glow
-		env.glow_enabled = true
-		env.glow_normalized = true
-		env.glow_intensity = 0.75
-		env.glow_bloom = 1.6
-		env.glow_hdr_threshold = 0.85
-		env.glow_hdr_scale = 2.0
-		env.glow_hdr_luminance_cap = 16.0
-		
-		# SSAO & SSR for deep contact shadows and wet tarmac reflections
-		env.ssao_enabled = true
-		env.ssao_radius = 2.4
-		env.ssao_intensity = 2.4
-		env.ssao_power = 1.5
-		env.ssao_detail = 1.2
-		env.ssao_horizon = 0.08
-		env.ssao_sharpness = 0.98
+		if not WebPerfUtils.is_web():
+			# High-quality Bloom and Glow
+			env.glow_enabled = true
+			env.glow_normalized = true
+			env.glow_intensity = 0.75
+			env.glow_bloom = 1.6
+			env.glow_hdr_threshold = 0.85
+			env.glow_hdr_scale = 2.0
+			env.glow_hdr_luminance_cap = 16.0
+			
+			# SSAO & SSR for deep contact shadows and wet tarmac reflections
+			env.ssao_enabled = true
+			env.ssao_radius = 2.4
+			env.ssao_intensity = 2.4
+			env.ssao_power = 1.5
+			env.ssao_detail = 1.2
+			env.ssao_horizon = 0.08
+			env.ssao_sharpness = 0.98
 
-		env.ssr_enabled = true
-		env.ssr_max_steps = 128
-		env.ssr_fade_in = 0.1
-		env.ssr_fade_out = 2.4
-		env.ssr_depth_tolerance = 0.3
-		
-		# Volumetric Fog: dense atmospheric haze with light shafts
-		env.volumetric_fog_enabled = true
-		env.volumetric_fog_density = 0.025
-		env.volumetric_fog_albedo = Color(0.16, 0.22, 0.34)
-		env.volumetric_fog_emission = Color(0.025, 0.035, 0.06)
-		env.volumetric_fog_emission_energy = 0.9
-		env.volumetric_fog_gi_inject = 1.0
-		env.volumetric_fog_anisotropy = 0.35
-		env.volumetric_fog_length = 350.0
-		env.volumetric_fog_ambient_inject = 0.45
-		env.volumetric_fog_sky_affect = 0.25
+			env.ssr_enabled = true
+			env.ssr_max_steps = 128
+			env.ssr_fade_in = 0.1
+			env.ssr_fade_out = 2.4
+			env.ssr_depth_tolerance = 0.3
+			
+			# Volumetric Fog: dense atmospheric haze with light shafts
+			env.volumetric_fog_enabled = true
+			env.volumetric_fog_density = 0.025
+			env.volumetric_fog_albedo = Color(0.16, 0.22, 0.34)
+			env.volumetric_fog_emission = Color(0.025, 0.035, 0.06)
+			env.volumetric_fog_emission_energy = 0.9
+			env.volumetric_fog_gi_inject = 1.0
+			env.volumetric_fog_anisotropy = 0.35
+			env.volumetric_fog_length = 350.0
+			env.volumetric_fog_ambient_inject = 0.45
+			env.volumetric_fog_sky_affect = 0.25
 
-		# Cinematic Color Grading Adjustments
-		env.adjustment_enabled = true
-		env.adjustment_brightness = 1.08
-		env.adjustment_contrast = 1.12
-		env.adjustment_saturation = 1.25
+			# Cinematic Color Grading Adjustments
+			env.adjustment_enabled = true
+			env.adjustment_brightness = 1.08
+			env.adjustment_contrast = 1.12
+			env.adjustment_saturation = 1.25
 
 	var dir_light := get_tree().root.find_child("DirectionalLight3D", true, false) as DirectionalLight3D
 	if dir_light:
@@ -96,6 +99,10 @@ func _configure_environment() -> void:
 		dir_light.light_energy = 0.75
 		dir_light.shadow_enabled = true
 		dir_light.light_volumetric_fog_energy = 1.5
+
+	if world_env != null:
+		WebPerfUtils.optimize_environment_for_web(world_env.environment)
+	WebPerfUtils.optimize_lights_for_web(get_tree().root)
 
 func _build_lush_terrain_and_stadium() -> void:
 	# 1. Lush Green Rolling Grass Ground (Replaces gray floor)
@@ -204,8 +211,9 @@ func _build_lush_terrain_and_stadium() -> void:
 	add_child(grid_line)
 
 func _spawn_spectator_crowd(parent_node: Node3D) -> void:
-	var rows := 5
-	var cols := 140
+	var is_web := WebPerfUtils.is_web()
+	var rows := 3 if is_web else 5
+	var cols := 70 if is_web else 140
 	var total_crowd := rows * cols
 
 	var multi_mesh := MultiMesh.new()
@@ -263,6 +271,7 @@ func _spawn_spectator_crowd(parent_node: Node3D) -> void:
 	crowd_inst.name = "StadiumCrowd"
 	crowd_inst.multimesh = multi_mesh
 	parent_node.add_child(crowd_inst)
+	WebPerfUtils.disable_shadows_on_subtree(crowd_inst)
 
 func _build_ebisu_technical_circuit() -> void:
 	var path := Path3D.new()
@@ -377,7 +386,8 @@ func _extrude_csg(n_name: String, poly: PackedVector2Array, col: Color, tex: Tex
 	add_child(csg)
 
 func _spawn_dense_pine_forest(curve: Curve3D, hw: float) -> void:
-	var target_tree_count := 3200
+	var is_web := WebPerfUtils.is_web()
+	var target_tree_count := 900 if is_web else 3200
 	# Ensure trees and stumps stay strictly off the asphalt road
 	var min_clearance: float = (road_width * 0.5) + 6.0 # Extra safety margin
 	var baked_pts: PackedVector3Array = curve.get_baked_points()
@@ -435,9 +445,10 @@ func _spawn_dense_pine_forest(curve: Curve3D, hw: float) -> void:
 	mm_inst.name = "DensePineForest"
 	mm_inst.multimesh = multi_mesh
 	add_child(mm_inst)
+	WebPerfUtils.disable_shadows_on_subtree(mm_inst)
 
 	# 3D Tree Stumps along asphalt margins and forest floor
-	var stump_count := 300
+	var stump_count := 100 if is_web else 300
 	var stump_mesh := ForestUtils.create_tree_stump_mesh()
 	var stump_transforms: Array[Transform3D] = []
 	var stump_attempts := 0
@@ -476,6 +487,7 @@ func _spawn_dense_pine_forest(curve: Curve3D, hw: float) -> void:
 	for i in range(stump_transforms.size()):
 		mm_stumps.multimesh.set_instance_transform(i, stump_transforms[i])
 	add_child(mm_stumps)
+	WebPerfUtils.disable_shadows_on_subtree(mm_stumps)
 
 func _spawn_roadside_bushes(curve: Curve3D, hw: float) -> void:
 	var bush_mesh := SphereMesh.new()
@@ -495,7 +507,7 @@ func _spawn_roadside_bushes(curve: Curve3D, hw: float) -> void:
 
 	var transforms: Array[Transform3D] = []
 	var total_len := curve.get_baked_length()
-	var step_size := 5.5
+	var step_size := 11.0 if WebPerfUtils.is_web() else 5.5
 	var d := 0.0
 
 	# Ensure trees and stumps stay strictly off the asphalt road
@@ -561,6 +573,7 @@ func _spawn_roadside_bushes(curve: Curve3D, hw: float) -> void:
 	mm_inst.name = "RoadsideBushes"
 	mm_inst.multimesh = multi_mesh
 	add_child(mm_inst)
+	WebPerfUtils.disable_shadows_on_subtree(mm_inst)
 
 func _spawn_realistic_forest_and_stumps(curve: Curve3D) -> void:
 	var rng := RandomNumberGenerator.new()

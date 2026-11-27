@@ -1,6 +1,8 @@
 class_name SpeedLinesOverlay
 extends CanvasLayer
 
+const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+
 @export var target_vehicle: Node3D
 @export var min_speed_kmh: float = 65.0
 @export var max_speed_kmh: float = 100.0
@@ -21,6 +23,12 @@ func _ready() -> void:
 
 	if color_rect and color_rect.material is ShaderMaterial:
 		_mat = color_rect.material as ShaderMaterial
+		color_rect.visible = false
+
+	# Skip full-screen screen_texture framebuffer copy on WebGL2 to avoid frame drops and visual glitches
+	var post_rect := get_node_or_null("CinematicPostRect") as ColorRect
+	if post_rect != null and WebPerfUtils.is_web():
+		post_rect.visible = false
 
 	_resolve_target_vehicle()
 
@@ -112,6 +120,8 @@ func _apply_intensity(delta: float, target_int: float, target_off: Vector2) -> v
 	if _mat != null:
 		_mat.set_shader_parameter("intensity", _current_intensity)
 		_mat.set_shader_parameter("center_offset", _current_offset)
+	if color_rect != null:
+		color_rect.visible = _current_intensity > 0.005
 
 func get_current_intensity() -> float:
 	return _current_intensity
