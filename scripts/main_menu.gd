@@ -104,11 +104,14 @@ var _prev_menu_before_mp: Control = null
 # Singleplayer 3rd map card
 var map_industrial_button: Button
 
-# Garage speed & turbo upgrade UI
+# Garage speed, turbo & widebody upgrade UI
 var upgrade_speed_button: Button
 var upgrade_speed_sub: Label
 var upgrade_turbo_button: Button
 var upgrade_turbo_sub: Label
+var upgrade_widebody_button: Button
+var upgrade_widebody_title: Label
+var upgrade_widebody_sub: Label
 var garage_wallet_label: Label
 
 # Colors matching the reference UI specification
@@ -454,6 +457,7 @@ func _select_car(car_idx: int) -> void:
 			selected_car_name = "SILVIA S13 COUPE"
 			_update_car_selection_badges(2)
 			_update_showcase_car_style("s13")
+	_refresh_upgrade_ui()
 
 func _update_car_selection_badges(active_idx: int) -> void:
 	if car_ae86_badge != null:
@@ -732,12 +736,13 @@ func _build_garage_upgrade_ui() -> void:
 		if car_select_panel != null:
 			car_select_panel.anchor_top = 0.0
 			car_select_panel.anchor_bottom = 0.0
-			car_select_panel.offset_top = 114.0
-			car_select_panel.offset_bottom = 696.0
+			car_select_panel.offset_top = 110.0
+			car_select_panel.offset_bottom = 700.0
 		car_vbox.add_theme_constant_override("separation", 5)
-		for b in [car_ae86_button, car_rx7_button, car_s15_button, start_drift_button, back_to_maps_button]:
-			if b != null:
-				b.custom_minimum_size = Vector2(380, 58)
+		for b in [car_ae86_button, car_rx7_button, car_s15_button]:
+			_compact_card_button(b, 52.0, 17, 30)
+		_compact_card_button(start_drift_button, 52.0, 18, 30)
+		_compact_card_button(back_to_maps_button, 46.0, 16, 26)
 
 		var bolt_svg := """<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
 			<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
@@ -757,7 +762,17 @@ func _build_garage_upgrade_ui() -> void:
 		if turbo_img.load_svg_from_string(turbo_svg, 1.0) == OK:
 			turbo_tex = ImageTexture.create_from_image(turbo_img)
 
-		var upg_card := _create_custom_card_button("UPGRADE SPEED ($50 / $100)", "", bolt_tex, Vector2(380, 56))
+		var wb_svg := """<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+			<path d="M3 16h2l2-5h10l2 5h2"/>
+			<circle cx="7" cy="17" r="2.5"/>
+			<circle cx="17" cy="17" r="2.5"/>
+		</svg>"""
+		var wb_img := Image.new()
+		var wb_tex: Texture2D = bolt_tex
+		if wb_img.load_svg_from_string(wb_svg, 1.0) == OK:
+			wb_tex = ImageTexture.create_from_image(wb_img)
+
+		var upg_card := _create_custom_card_button("UPGRADE SPEED ($50 / $100)", "", bolt_tex, Vector2(380, 50))
 		upgrade_speed_button = upg_card.button
 		upgrade_speed_button.name = "UpgradeSpeedButton"
 		upgrade_speed_sub = upg_card.sub
@@ -766,7 +781,7 @@ func _build_garage_upgrade_ui() -> void:
 		car_vbox.move_child(upgrade_speed_button, start_idx)
 		upgrade_speed_button.pressed.connect(_on_upgrade_speed_pressed)
 
-		var turbo_card := _create_custom_card_button("UPGRADE TURBO ($60 / $120 / $250)", "", turbo_tex, Vector2(380, 56))
+		var turbo_card := _create_custom_card_button("UPGRADE TURBO ($60 / $120 / $250)", "", turbo_tex, Vector2(380, 50))
 		upgrade_turbo_button = turbo_card.button
 		upgrade_turbo_button.name = "UpgradeTurboButton"
 		upgrade_turbo_sub = turbo_card.sub
@@ -774,13 +789,24 @@ func _build_garage_upgrade_ui() -> void:
 		car_vbox.move_child(upgrade_turbo_button, upgrade_speed_button.get_index() + 1)
 		upgrade_turbo_button.pressed.connect(_on_upgrade_turbo_pressed)
 
+		var wb_card := _create_custom_card_button("WIDEBODY KIT ($500)", "", wb_tex, Vector2(380, 50))
+		upgrade_widebody_button = wb_card.button
+		upgrade_widebody_button.name = "UpgradeWidebodyButton"
+		upgrade_widebody_title = wb_card.title
+		upgrade_widebody_sub = wb_card.sub
+		car_vbox.add_child(upgrade_widebody_button)
+		car_vbox.move_child(upgrade_widebody_button, upgrade_turbo_button.get_index() + 1)
+		upgrade_widebody_button.pressed.connect(_on_upgrade_widebody_pressed)
+
 		if car_s15_button != null and start_drift_button != null:
 			car_s15_button.focus_neighbor_bottom = car_s15_button.get_path_to(upgrade_speed_button)
 			upgrade_speed_button.focus_neighbor_top = upgrade_speed_button.get_path_to(car_s15_button)
 			upgrade_speed_button.focus_neighbor_bottom = upgrade_speed_button.get_path_to(upgrade_turbo_button)
 			upgrade_turbo_button.focus_neighbor_top = upgrade_turbo_button.get_path_to(upgrade_speed_button)
-			upgrade_turbo_button.focus_neighbor_bottom = upgrade_turbo_button.get_path_to(start_drift_button)
-			start_drift_button.focus_neighbor_top = start_drift_button.get_path_to(upgrade_turbo_button)
+			upgrade_turbo_button.focus_neighbor_bottom = upgrade_turbo_button.get_path_to(upgrade_widebody_button)
+			upgrade_widebody_button.focus_neighbor_top = upgrade_widebody_button.get_path_to(upgrade_turbo_button)
+			upgrade_widebody_button.focus_neighbor_bottom = upgrade_widebody_button.get_path_to(start_drift_button)
+			start_drift_button.focus_neighbor_top = start_drift_button.get_path_to(upgrade_widebody_button)
 
 	if not CoinManager.money_changed.is_connected(_on_wallet_or_upgrade_changed):
 		CoinManager.money_changed.connect(_on_wallet_or_upgrade_changed)
@@ -788,6 +814,8 @@ func _build_garage_upgrade_ui() -> void:
 		CarUpgradeManager.speed_upgraded.connect(_on_speed_upgraded)
 	if not TurboUpgradeManager.turbo_upgraded.is_connected(_on_turbo_upgraded):
 		TurboUpgradeManager.turbo_upgraded.connect(_on_turbo_upgraded)
+	if not CarUpgradeManager.widebody_changed.is_connected(_on_widebody_changed):
+		CarUpgradeManager.widebody_changed.connect(_on_widebody_changed)
 	_refresh_upgrade_ui()
 
 func _exit_tree() -> void:
@@ -797,6 +825,31 @@ func _exit_tree() -> void:
 		CarUpgradeManager.speed_upgraded.disconnect(_on_speed_upgraded)
 	if TurboUpgradeManager.turbo_upgraded.is_connected(_on_turbo_upgraded):
 		TurboUpgradeManager.turbo_upgraded.disconnect(_on_turbo_upgraded)
+	if CarUpgradeManager.widebody_changed.is_connected(_on_widebody_changed):
+		CarUpgradeManager.widebody_changed.disconnect(_on_widebody_changed)
+
+func _get_selected_car_style() -> String:
+	if selected_car_path.contains("rx7"):
+		return "rx7"
+	if selected_car_path.contains("silvia") or selected_car_path.contains("s13") or selected_car_path.contains("s15"):
+		return "s13"
+	return "ae86"
+
+func _on_widebody_changed(changed_style: String, _installed: bool) -> void:
+	if changed_style == _get_selected_car_style():
+		_update_showcase_car_style(changed_style)
+	_refresh_upgrade_ui()
+
+func _on_upgrade_widebody_pressed() -> void:
+	if _is_transitioning:
+		return
+	var style := _get_selected_car_style()
+	var bought: bool = CarUpgradeManager.try_buy_widebody(style)
+	if not bought and upgrade_widebody_sub != null and not CarUpgradeManager.is_widebody_unlocked(style):
+		upgrade_widebody_sub.text = "NEED $%d COINS (HAVE $%d)" % [CarUpgradeManager.WIDEBODY_COST, CoinManager.player_money]
+	else:
+		_update_showcase_car_style(style)
+		_refresh_upgrade_ui()
 
 func _on_wallet_or_upgrade_changed(_new_val: int) -> void:
 	_refresh_upgrade_ui()
@@ -851,6 +904,38 @@ func _refresh_upgrade_ui() -> void:
 			var next_boost: int = int(TurboUpgradeManager.TURBO_BOOST_KMH[turbo_stage + 1])
 			var next_name: String = TurboUpgradeManager.get_stage_name(turbo_stage + 1)
 			upgrade_turbo_sub.text = "%s (+%d KM/H) // COST: $%d (CASH: $%d)" % [next_name, next_boost, next_turbo_cost, cash]
+	var cur_style := _get_selected_car_style()
+	var wb_installed := CarUpgradeManager.is_widebody_installed(cur_style)
+	if upgrade_widebody_title != null:
+		upgrade_widebody_title.text = "WIDEBODY KIT [INSTALLED]" if wb_installed else "WIDEBODY KIT ($500)"
+	if upgrade_widebody_sub != null:
+		if wb_installed:
+			upgrade_widebody_sub.text = "%s OVERFENDERS + AERO [EQUIPPED]" % cur_style.to_upper()
+		else:
+			upgrade_widebody_sub.text = "%s BOLT-ON ARCHES + AERO // COST: $%d (CASH: $%d)" % [cur_style.to_upper(), CarUpgradeManager.WIDEBODY_COST, cash]
+
+func _compact_card_button(btn: Button, card_height: float, title_font_size: int, icon_px: int) -> void:
+	if btn == null:
+		return
+	btn.custom_minimum_size = Vector2(380, card_height)
+	var margin := btn.get_node_or_null("Margin") as MarginContainer
+	if margin != null:
+		margin.add_theme_constant_override("margin_left", 18)
+		margin.add_theme_constant_override("margin_top", 5)
+		margin.add_theme_constant_override("margin_right", 18)
+		margin.add_theme_constant_override("margin_bottom", 5)
+	var text_vbox := btn.get_node_or_null("Margin/HBox/TextVBox") as VBoxContainer
+	if text_vbox != null:
+		text_vbox.add_theme_constant_override("separation", 0)
+	var title_lbl := btn.get_node_or_null("Margin/HBox/TextVBox/TitleLabel") as Label
+	if title_lbl != null:
+		title_lbl.add_theme_font_size_override("font_size", title_font_size)
+	var sub_lbl := btn.get_node_or_null("Margin/HBox/TextVBox/SubLabel") as Label
+	if sub_lbl != null:
+		sub_lbl.add_theme_font_size_override("font_size", 9)
+	var icon_rect := btn.get_node_or_null("Margin/HBox/IconRect") as TextureRect
+	if icon_rect != null:
+		icon_rect.custom_minimum_size = Vector2(icon_px, icon_px)
 
 func _create_custom_card_button(title_text: String, sub_text: String, icon_tex: Texture2D, min_size: Vector2) -> Dictionary:
 	var btn := Button.new()
@@ -861,37 +946,47 @@ func _create_custom_card_button(title_text: String, sub_text: String, icon_tex: 
 		btn.add_theme_stylebox_override("pressed", map_default_button.get_theme_stylebox("pressed"))
 		btn.add_theme_stylebox_override("focus", map_default_button.get_theme_stylebox("focus"))
 
+	var is_compact: bool = min_size.y <= 56.0
 	var margin := MarginContainer.new()
+	margin.name = "Margin"
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_bottom", 16)
+	margin.add_theme_constant_override("margin_left", 18 if is_compact else 24)
+	margin.add_theme_constant_override("margin_top", 5 if is_compact else 16)
+	margin.add_theme_constant_override("margin_right", 18 if is_compact else 24)
+	margin.add_theme_constant_override("margin_bottom", 5 if is_compact else 16)
 	btn.add_child(margin)
 
 	var hbox := HBoxContainer.new()
+	hbox.name = "HBox"
 	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(hbox)
 
 	var text_vbox := VBoxContainer.new()
+	text_vbox.name = "TextVBox"
 	text_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	text_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	if is_compact:
+		text_vbox.add_theme_constant_override("separation", 0)
 	hbox.add_child(text_vbox)
 
 	var title_lbl := Label.new()
+	title_lbl.name = "TitleLabel"
 	title_lbl.text = title_text
-	title_lbl.add_theme_font_size_override("font_size", 20 if title_text.length() > 22 else 22)
+	var title_sz: int = 16 if is_compact else (20 if title_text.length() > 22 else 22)
+	title_lbl.add_theme_font_size_override("font_size", title_sz)
 	text_vbox.add_child(title_lbl)
 
 	var sub_lbl := Label.new()
+	sub_lbl.name = "SubLabel"
 	sub_lbl.text = sub_text
-	sub_lbl.add_theme_font_size_override("font_size", 10)
+	sub_lbl.add_theme_font_size_override("font_size", 9 if is_compact else 10)
 	text_vbox.add_child(sub_lbl)
 
 	var icon_rect := TextureRect.new()
-	icon_rect.custom_minimum_size = Vector2(54, 54)
+	icon_rect.name = "IconRect"
+	icon_rect.custom_minimum_size = Vector2(30, 30) if is_compact else Vector2(54, 54)
 	icon_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -971,6 +1066,7 @@ func _on_play_pressed() -> void:
 	if car_s15_button != null: car_s15_button.disabled = true
 	if upgrade_speed_button != null: upgrade_speed_button.disabled = true
 	if upgrade_turbo_button != null: upgrade_turbo_button.disabled = true
+	if upgrade_widebody_button != null: upgrade_widebody_button.disabled = true
 	if start_drift_button != null: start_drift_button.disabled = true
 	if back_to_maps_button != null: back_to_maps_button.disabled = true
 	

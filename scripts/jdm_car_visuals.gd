@@ -20,10 +20,19 @@ static func resolve_car_style(car_node: Node) -> String:
 		return "s13"
 	return "ae86"
 
-static func apply_car_visuals(car_node: Node3D, forced_style: String = "") -> void:
+static func apply_car_visuals(car_node: Node3D, forced_style: String = "", forced_widebody: int = -1) -> void:
 	if car_node == null:
 		return
 	var style: String = forced_style if forced_style != "" else resolve_car_style(car_node)
+	var has_wb: bool = false
+	if forced_widebody >= 0:
+		has_wb = forced_widebody > 0
+	else:
+		var mgr := car_node.get_node_or_null("/root/CarUpgradeManager")
+		if mgr != null and mgr.has_method("is_widebody_installed"):
+			has_wb = bool(mgr.call("is_widebody_installed", style))
+	if "has_widebody" in car_node:
+		car_node.has_widebody = has_wb
 	var car_model := car_node.get_node_or_null("CarModel") as Node3D
 	if car_model == null:
 		return
@@ -35,10 +44,10 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "") -> vo
 		car_model.remove_child(child)
 		child.queue_free()
 
-	var spec: Dictionary = _get_car_spec(style)
+	var spec: Dictionary = _get_car_spec(style, has_wb)
 	if "wheel_track_half_width" in car_node:
 		car_node.wheel_track_half_width = float(spec["wheel_track"])
-	var meshes: Dictionary = _get_or_build_body_meshes(style, spec)
+	var meshes: Dictionary = _get_or_build_body_meshes(style, spec, has_wb)
 
 	# 1. Primary painted bodywork (smoothed JDM silhouette + subtly curved fenders)
 	var paint_mat := StandardMaterial3D.new()
@@ -86,6 +95,30 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "") -> vo
 	flare_inst.mesh = meshes["flares"]
 	flare_inst.material_override = flare_mat
 	car_model.add_child(flare_inst)
+
+	if has_wb:
+		var aero_mat := StandardMaterial3D.new()
+		aero_mat.albedo_color = Color(0.06, 0.065, 0.08)
+		aero_mat.metallic = 0.30
+		aero_mat.roughness = 0.42
+
+		if meshes.has("aero"):
+			var aero_inst := MeshInstance3D.new()
+			aero_inst.name = "WidebodyAeroMesh"
+			aero_inst.mesh = meshes["aero"]
+			aero_inst.material_override = aero_mat
+			car_model.add_child(aero_inst)
+
+		if meshes.has("rivets"):
+			var rivet_mat := StandardMaterial3D.new()
+			rivet_mat.albedo_color = Color(0.14, 0.14, 0.16)
+			rivet_mat.metallic = 0.85
+			rivet_mat.roughness = 0.28
+			var rivet_inst := MeshInstance3D.new()
+			rivet_inst.name = "WidebodyRivetsMesh"
+			rivet_inst.mesh = meshes["rivets"]
+			rivet_inst.material_override = rivet_mat
+			car_model.add_child(rivet_inst)
 
 	# 3. Dark tinted glass greenhouse & side windows (high specular & low roughness)
 	var glass_mat := StandardMaterial3D.new()
@@ -253,7 +286,7 @@ static func _apply_ssr_wheels(car_node: Node3D, spec: Dictionary) -> void:
 	var w_rest: float = float(spec["wheel_rest"])
 	var w_travel: float = float(spec["wheel_travel"])
 	var r_scale: float = w_rad / 0.35
-	var x_scale: float = 0.88
+	var x_scale: float = 0.96 if bool(spec.get("wb_installed", false)) else 0.88
 
 	var wheel_specs := [
 		{"name": "WheelFL", "side": -1.0, "x": x_front},
@@ -301,11 +334,12 @@ static func _apply_ssr_wheels(car_node: Node3D, spec: Dictionary) -> void:
 		face.scale = mesh_scale
 		wheel.add_child(face)
 
-static func _get_car_spec(style: String) -> Dictionary:
+static func _get_car_spec(style: String, has_widebody: bool = false) -> Dictionary:
+	var spec: Dictionary
 	match style:
 		"rx7":
 			# Mazda RX-7 FD: Lowest, widest, curvy long-hood fastback with pronounced blister fenders
-			return {
+			spec = {
 				"paint_color": Color(0.08, 0.21, 0.50), # Sapphire / Montego Blue
 				"paint_metallic": 0.42,
 				"trim_color": Color(0.09, 0.10, 0.12),
@@ -346,7 +380,7 @@ static func _get_car_spec(style: String) -> Dictionary:
 			}
 		"s13":
 			# Nissan Silvia S13: Elongated, low-slung notchback coupe (long hood, short rear glass, long flat trunk deck)
-			return {
+			spec = {
 				"paint_color": Color(0.80, 0.11, 0.14), # Crimson Cherry Red
 				"paint_metallic": 0.28,
 				"trim_color": Color(0.13, 0.14, 0.17), # S13 two-tone gunmetal lower
@@ -387,7 +421,7 @@ static func _get_car_spec(style: String) -> Dictionary:
 			}
 		_:
 			# Toyota AE86: Compact upright 3-door hatchback/liftback, taller cabin, sloped hatch glass & ducktail
-			return {
+			spec = {
 				"paint_color": Color(0.93, 0.94, 0.95), # Classic AE86 Panda White
 				"paint_metallic": 0.12,
 				"trim_color": Color(0.08, 0.08, 0.10), # Panda black bumpers & skirts
@@ -427,9 +461,19 @@ static func _get_car_spec(style: String) -> Dictionary:
 				"flare_bevel": 0.95,
 			}
 
-static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictionary:
-	if _body_mesh_cache.has(style):
-		return _body_mesh_cache[style]
+	spec["wb_installed"] = has_widebody
+	if has_widebody:
+		spec["flare_depth"] = float(spec["flare_depth"]) + 0.058
+		spec["flare_width"] = float(spec["flare_width"]) + 0.024
+		spec["wheel_track"] = float(spec["wheel_track"]) + 0.045
+		spec["wheel_x_front"] = float(spec["wheel_x_front"]) + 0.045
+		spec["wheel_x_rear"] = float(spec["wheel_x_rear"]) + 0.045
+	return spec
+
+static func _get_or_build_body_meshes(style: String, spec: Dictionary, has_widebody: bool = false) -> Dictionary:
+	var cache_key: String = "%s_%s" % [style, "wb" if has_widebody else "stock"]
+	if _body_mesh_cache.has(cache_key):
+		return _body_mesh_cache[cache_key]
 
 	var body_st := SurfaceTool.new()
 	body_st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -628,7 +672,20 @@ static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictio
 		"doors": door_st.commit(),
 		"wing": wing_st.commit(),
 	}
-	_body_mesh_cache[style] = result
+	if has_widebody:
+		var aero_st := SurfaceTool.new()
+		aero_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_build_widebody_aero(aero_st, spec)
+		aero_st.generate_normals()
+		result["aero"] = aero_st.commit()
+
+		var rivets_st := SurfaceTool.new()
+		rivets_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_build_widebody_rivets(rivets_st, spec, well_center_y, well_radius_z, well_radius_y)
+		rivets_st.generate_normals()
+		result["rivets"] = rivets_st.commit()
+
+	_body_mesh_cache[cache_key] = result
 	return result
 
 static func _loft_closed_rings(st: SurfaceTool, rings: Array) -> void:
@@ -902,11 +959,77 @@ static func _build_door_details(st: SurfaceTool, spec: Dictionary) -> void:
 		else:
 			_add_quad(st, Vector3(x_p_bot, y_p_bot, b_z - half_w_p), Vector3(x_p_bot, y_p_bot, b_z + half_w_p), Vector3(x_p_top, y_p_top, b_z + half_w_p), Vector3(x_p_top, y_p_top, b_z - half_w_p))
 
+static func _build_widebody_aero(st: SurfaceTool, spec: Dictionary) -> void:
+	var hw: float = float(spec["half_width"])
+	var fz: float = float(spec["front_z"])
+	var rz: float = float(spec["rear_z"])
+	var flare_depth: float = float(spec.get("flare_depth", 0.11))
+
+	# 1. Aggressive deep front chin splitter / lip + twin splitter support struts
+	var splitter_w: float = (hw + flare_depth * 0.48) * 1.98
+	_add_box_to_st(st, Vector3(0.0, 0.185, -fz - 0.055), Vector3(splitter_w, 0.036, 0.24))
+	_add_box_to_st(st, Vector3(-hw * 0.72, 0.225, -fz - 0.03), Vector3(0.045, 0.085, 0.16))
+	_add_box_to_st(st, Vector3(hw * 0.72, 0.225, -fz - 0.03), Vector3(0.045, 0.085, 0.16))
+
+	# 2. Wide sculpted side skirts between front (-1.25) and rear (+1.25) wheel cutouts
+	var skirt_len: float = 1.54
+	var skirt_x: float = hw + flare_depth * 0.56
+	for side in [-1.0, 1.0]:
+		_add_box_to_st(st, Vector3(side * skirt_x, 0.20, 0.0), Vector3(0.11, 0.065, skirt_len))
+		# Vertical side-skirt rear winglets right ahead of rear arch
+		_add_box_to_st(st, Vector3(side * (skirt_x + 0.04), 0.245, 0.72), Vector3(0.025, 0.12, 0.12))
+
+	# 3. Rear under-bumper diffuser tray & 4 vertical aero strakes
+	_add_box_to_st(st, Vector3(0.0, 0.19, rz + 0.02), Vector3(hw * 1.64, 0.035, 0.20))
+	for fx in [-0.52, -0.18, 0.18, 0.52]:
+		_add_box_to_st(st, Vector3(fx, 0.225, rz + 0.045), Vector3(0.028, 0.095, 0.16))
+
+static func _build_widebody_rivets(
+	st: SurfaceTool,
+	spec: Dictionary,
+	well_center_y: float,
+	well_radius_z: float,
+	well_radius_y: float
+) -> void:
+	var hw_base: float = float(spec["half_width"])
+	var flare: float = float(spec["fender_flare"])
+	var flare_depth: float = float(spec.get("flare_depth", 0.11))
+	var flare_width: float = float(spec.get("flare_width", 0.085))
+	var r_rad_z: float = well_radius_z + flare_width * 0.65
+	var r_rad_y: float = well_radius_y + flare_width * 0.65
+	for axle_z in [-1.25, 1.25]:
+		for side in [-1.0, 1.0]:
+			for k in range(1, 7):
+				var theta: float = (float(k) / 7.0) * PI
+				var taper_end: float = sin(theta)
+				var z_p: float = axle_z + cos(theta) * r_rad_z
+				var y_p: float = well_center_y + sin(theta) * r_rad_y
+				var swell: float = flare * (0.5 + 0.5 * cos(PI * clampf(absf(z_p - axle_z) / 0.48, 0.0, 1.0)))
+				var x_crest: float = hw_base + swell + 0.025 + flare_depth * (0.45 + 0.55 * taper_end)
+				_add_box_to_st(st, Vector3(side * (x_crest - 0.004), y_p, z_p), Vector3(0.022, 0.020, 0.020))
+
 static func _build_spoiler_mesh(st: SurfaceTool, spec: Dictionary) -> void:
 	var rz: float = float(spec["rear_z"])
 	var belt_y: float = float(spec["belt_y"])
 	var wing_type: String = str(spec["wing_type"])
 	var hw: float = float(spec["half_width"]) * 0.80
+	var is_wb: bool = bool(spec.get("wb_installed", false))
+
+	if is_wb:
+		if wing_type == "ducktail":
+			# Aggressive tall widebody AE86 GT ducktail + upper drift blade
+			_add_box_to_st(st, Vector3(0.0, belt_y + 0.095, rz - 0.08), Vector3(hw * 2.18, 0.14, 0.18))
+			_add_box_to_st(st, Vector3(-hw * 1.08, belt_y + 0.10, rz - 0.08), Vector3(0.04, 0.18, 0.22))
+			_add_box_to_st(st, Vector3(hw * 1.08, belt_y + 0.10, rz - 0.08), Vector3(0.04, 0.18, 0.22))
+		else:
+			# Big chassis-mount Time-Attack GT drift wing with endplates for RX-7 / S13 widebody
+			var gt_hw: float = hw * 1.15
+			_add_box_to_st(st, Vector3(0.0, belt_y + 0.25, rz - 0.12), Vector3(gt_hw * 2.0, 0.042, 0.26))
+			_add_box_to_st(st, Vector3(-gt_hw * 0.42, belt_y + 0.12, rz - 0.13), Vector3(0.045, 0.25, 0.16))
+			_add_box_to_st(st, Vector3(gt_hw * 0.42, belt_y + 0.12, rz - 0.13), Vector3(0.045, 0.25, 0.16))
+			_add_box_to_st(st, Vector3(-gt_hw, belt_y + 0.24, rz - 0.12), Vector3(0.032, 0.15, 0.30))
+			_add_box_to_st(st, Vector3(gt_hw, belt_y + 0.24, rz - 0.12), Vector3(0.032, 0.15, 0.30))
+		return
 
 	if wing_type == "hoop":
 		# Classic RX-7 curved FD street hoop wing with swept side pylons

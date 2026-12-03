@@ -46,6 +46,7 @@ var drift_angle_deg: float = 0.0
 var drift_side: float = 0.0 # +1 = sliding left, -1 = sliding right
 var is_drifting: bool = false
 var is_high_angle: bool = false
+var has_widebody: bool = false
 var spawn_transform: Transform3D
 
 # Scoring & State
@@ -161,6 +162,8 @@ func _ready() -> void:
 	_setup_turbo_flutter()
 	_setup_nos_system()
 	JdmCarVisuals.apply_car_visuals(self)
+	if has_widebody:
+		max_steer_angle = 0.72 # Extra wide-track lock stability
 	_setup_visual_lighting()
 	_setup_enhanced_car_visuals()
 	WebPerfUtils.optimize_lights_for_web(self)
@@ -196,7 +199,7 @@ func _ready() -> void:
 			if child.position.z < 0.0:
 				child.use_as_steering = true
 				child.use_as_traction = true
-				child.wheel_friction_slip = 2.20 # Forgiving front grip for smooth drift transitions
+				child.wheel_friction_slip = 2.38 if has_widebody else 2.20 # Widebody front bite + forgiving grip
 			else:
 				child.use_as_traction = true
 				child.wheel_friction_slip = 1.52 # Progressive rear breakaway
@@ -353,17 +356,20 @@ func _physics_process(delta: float) -> void:
 			child.wheel_friction_slip = move_toward(child.wheel_friction_slip, target_rear_slip, slip_rate * delta)
 
 	# Controlled Yaw Assist & fluid lateral grip for forgiving slides
+	var hb_torque: float = 4.05 if has_widebody else 3.8
+	var steer_torque: float = 2.85 if has_widebody else 2.65
+	var lat_damp: float = 1.22 if has_widebody else 1.12
 	if current_speed_kmh > 18.0:
 		if handbrake:
-			apply_torque(Vector3(0.0, steer_input * mass * 3.8, 0.0))
+			apply_torque(Vector3(0.0, steer_input * mass * hb_torque, 0.0))
 		elif abs(steer_input) > 0.15 and drift_angle_deg < 54.0:
-			apply_torque(Vector3(0.0, steer_input * mass * 2.65, 0.0))
+			apply_torque(Vector3(0.0, steer_input * mass * steer_torque, 0.0))
 		
 		if drift_angle_deg > 10.0:
 			if throttle_input > 0.1 and current_speed_kmh < effective_max_speed_kmh * 0.95:
 				var slide_forward: Vector3 = (forward_dir * 0.65 + horiz_vel.normalized() * 0.35).normalized()
 				apply_central_force(slide_forward * mass * 7.5)
-			apply_central_force(-right_dir * sideways_speed * mass * 1.12)
+			apply_central_force(-right_dir * sideways_speed * mass * lat_damp)
 
 	is_drifting = current_speed_kmh > 18.0 and drift_angle_deg > 10.0
 	is_high_angle = is_drifting and (drift_angle_deg >= 25.0)
