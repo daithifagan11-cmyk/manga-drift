@@ -552,13 +552,13 @@ transform = Transform3D(1, 0, 0, 0, -4.37114e-08, -1, 0, 1, -4.37114e-08, -0.54,
 mesh = SubResource("CylinderMesh_exhaust_pipe")
 
 [node name="WheelFL" type="VehicleWheel3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8, 0.38, -1.25)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.83, 0.335, -1.25)
 use_as_steering = true
-wheel_radius = 0.35
-wheel_rest_length = 0.24
+wheel_radius = 0.315
+wheel_rest_length = 0.18
 wheel_friction_slip = 2.45
 wheel_roll_influence = 0.25
-suspension_travel = 0.3
+suspension_travel = 0.22
 suspension_stiffness = 26.0
 suspension_max_force = 14000.0
 damping_compression = 0.55
@@ -585,13 +585,13 @@ transform = Transform3D(2.18557e-08, 0.5, 0.866025, 1, -4.37114e-08, 0, -3.78552
 mesh = SubResource("BoxMesh_te37_spoke")
 
 [node name="WheelFR" type="VehicleWheel3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8, 0.38, -1.25)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.83, 0.335, -1.25)
 use_as_steering = true
-wheel_radius = 0.35
-wheel_rest_length = 0.24
+wheel_radius = 0.315
+wheel_rest_length = 0.18
 wheel_friction_slip = 2.45
 wheel_roll_influence = 0.25
-suspension_travel = 0.3
+suspension_travel = 0.22
 suspension_stiffness = 26.0
 suspension_max_force = 14000.0
 damping_compression = 0.55
@@ -618,13 +618,13 @@ transform = Transform3D(2.18557e-08, 0.5, 0.866025, 1, -4.37114e-08, 0, -3.78552
 mesh = SubResource("BoxMesh_te37_spoke")
 
 [node name="WheelRL" type="VehicleWheel3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.82, 0.38, 1.25)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.85, 0.335, 1.25)
 use_as_traction = true
-wheel_radius = 0.35
-wheel_rest_length = 0.24
+wheel_radius = 0.315
+wheel_rest_length = 0.18
 wheel_friction_slip = 1.6
 wheel_roll_influence = 0.25
-suspension_travel = 0.3
+suspension_travel = 0.22
 suspension_stiffness = 26.0
 suspension_max_force = 14000.0
 damping_compression = 0.55
@@ -662,13 +662,13 @@ process_material = SubResource("ParticleProcessMaterial_tire_smoke")
 draw_pass_1 = SubResource("QuadMesh_smoke_puff")
 
 [node name="WheelRR" type="VehicleWheel3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.82, 0.38, 1.25)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.85, 0.335, 1.25)
 use_as_traction = true
-wheel_radius = 0.35
-wheel_rest_length = 0.24
+wheel_radius = 0.315
+wheel_rest_length = 0.18
 wheel_friction_slip = 1.6
 wheel_roll_influence = 0.25
-suspension_travel = 0.3
+suspension_travel = 0.22
 suspension_stiffness = 26.0
 suspension_max_force = 14000.0
 damping_compression = 0.55

@@ -188,9 +188,6 @@ func _ready() -> void:
 				if mesh_child is Node3D and abs(mesh_child.position.x) > 0.03:
 					mesh_child.position.x *= 0.35 # Pull sticking-out rim caps inward
 			
-			child.wheel_radius = 0.35
-			child.wheel_rest_length = 0.24
-			child.suspension_travel = 0.30
 			child.suspension_stiffness = 26.0
 			child.damping_compression = 0.60
 			child.damping_relaxation = 0.70

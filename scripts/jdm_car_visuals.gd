@@ -67,6 +67,26 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "") -> vo
 	trim_inst.material_override = trim_mat
 	car_model.add_child(trim_inst)
 
+	# 2b. Recessed matte dark inner wheel-well liners at all 4 wheel arches
+	var liner_mat := StandardMaterial3D.new()
+	liner_mat.albedo_color = Color(0.03, 0.03, 0.035)
+	liner_mat.metallic = 0.0
+	liner_mat.roughness = 0.94
+
+	var well_inst := MeshInstance3D.new()
+	well_inst.name = "WheelWellMesh"
+	well_inst.mesh = meshes["wells"]
+	well_inst.material_override = liner_mat
+	car_model.add_child(well_inst)
+
+	# 2c. Tailored sculpted fender flares framing each wheel cutout
+	var flare_mat := paint_mat if bool(spec.get("flare_body_color", true)) else trim_mat
+	var flare_inst := MeshInstance3D.new()
+	flare_inst.name = "FenderFlareMesh"
+	flare_inst.mesh = meshes["flares"]
+	flare_inst.material_override = flare_mat
+	car_model.add_child(flare_inst)
+
 	# 3. Dark tinted glass greenhouse & side windows (high specular & low roughness)
 	var glass_mat := StandardMaterial3D.new()
 	glass_mat.albedo_color = Color(0.03, 0.04, 0.06, 1.0)
@@ -226,39 +246,59 @@ static func _apply_popup_headlights(car_model: Node3D, spec: Dictionary, trim_ma
 			popup.add_child(bezel)
 
 static func _apply_ssr_wheels(car_node: Node3D, spec: Dictionary) -> void:
+	var x_front: float = float(spec["wheel_x_front"])
+	var x_rear: float = float(spec["wheel_x_rear"])
+	var w_y: float = float(spec["wheel_y"])
+	var w_rad: float = float(spec["wheel_radius"])
+	var w_rest: float = float(spec["wheel_rest"])
+	var w_travel: float = float(spec["wheel_travel"])
+	var r_scale: float = w_rad / 0.35
+	var x_scale: float = 0.88
+
 	var wheel_specs := [
-		{"name": "WheelFL", "side": -1.0},
-		{"name": "WheelFR", "side": 1.0},
-		{"name": "WheelRL", "side": -1.0},
-		{"name": "WheelRR", "side": 1.0},
+		{"name": "WheelFL", "side": -1.0, "x": x_front},
+		{"name": "WheelFR", "side": 1.0, "x": x_front},
+		{"name": "WheelRL", "side": -1.0, "x": x_rear},
+		{"name": "WheelRR", "side": 1.0, "x": x_rear},
 	]
 	var center_color: Color = spec["wheel_center_color"]
 	for ws in wheel_specs:
 		var wheel := car_node.get_node_or_null(ws["name"]) as VehicleWheel3D
 		if wheel == null:
 			continue
+		var side_sign: float = float(ws["side"])
+		wheel.position.x = side_sign * float(ws["x"])
+		wheel.position.y = w_y
+		wheel.wheel_radius = w_rad
+		wheel.wheel_rest_length = w_rest
+		wheel.suspension_travel = w_travel
+
 		for child in wheel.get_children():
 			if child is GPUParticles3D:
+				child.position = Vector3(0.0, -w_rad * 0.72, 0.2)
 				continue
 			wheel.remove_child(child)
 			child.queue_free()
 
-		var side_sign: float = float(ws["side"])
 		var ssr_meshes := _get_or_build_ssr_wheel_meshes(side_sign, center_color)
+		var mesh_scale := Vector3(x_scale, r_scale, r_scale)
 
 		var tire := MeshInstance3D.new()
 		tire.name = "TireMesh"
 		tire.mesh = ssr_meshes["tire"]
+		tire.scale = mesh_scale
 		wheel.add_child(tire)
 
 		var lip := MeshInstance3D.new()
 		lip.name = "SSRDeepDishLip"
 		lip.mesh = ssr_meshes["barrel"]
+		lip.scale = mesh_scale
 		wheel.add_child(lip)
 
 		var face := MeshInstance3D.new()
 		face.name = "SSRCenterFace"
 		face.mesh = ssr_meshes["center"]
+		face.scale = mesh_scale
 		wheel.add_child(face)
 
 static func _get_car_spec(style: String) -> Dictionary:
@@ -271,7 +311,13 @@ static func _get_car_spec(style: String) -> Dictionary:
 				"trim_color": Color(0.09, 0.10, 0.12),
 				"wheel_center_color": Color(0.78, 0.68, 0.40), # Champagne SSR gold
 				"half_width": 0.94,
-				"wheel_track": 0.90,
+				"wheel_track": 0.85,
+				"wheel_x_front": 0.83,
+				"wheel_x_rear": 0.85,
+				"wheel_y": 0.335,
+				"wheel_radius": 0.315,
+				"wheel_rest": 0.18,
+				"wheel_travel": 0.22,
 				"front_z": 2.20,
 				"rear_z": 2.06,
 				"hood_y": 0.55,
@@ -293,6 +339,10 @@ static func _get_car_spec(style: String) -> Dictionary:
 				"fixed_coupe_headlights": false,
 				"wing_type": "hoop",
 				"wing_body_color": true,
+				"flare_depth": 0.072,
+				"flare_width": 0.085,
+				"flare_body_color": true,
+				"flare_bevel": 0.35,
 			}
 		"s13":
 			# Nissan Silvia S13: Elongated, low-slung notchback coupe (long hood, short rear glass, long flat trunk deck)
@@ -302,7 +352,13 @@ static func _get_car_spec(style: String) -> Dictionary:
 				"trim_color": Color(0.13, 0.14, 0.17), # S13 two-tone gunmetal lower
 				"wheel_center_color": Color(0.75, 0.56, 0.22), # Bronze-gold SSR
 				"half_width": 0.86,
-				"wheel_track": 0.84,
+				"wheel_track": 0.78,
+				"wheel_x_front": 0.77,
+				"wheel_x_rear": 0.78,
+				"wheel_y": 0.340,
+				"wheel_radius": 0.320,
+				"wheel_rest": 0.18,
+				"wheel_travel": 0.22,
 				"front_z": 2.18,
 				"rear_z": 2.14,
 				"hood_y": 0.58,
@@ -324,6 +380,10 @@ static func _get_car_spec(style: String) -> Dictionary:
 				"fixed_coupe_headlights": true,
 				"wing_type": "lip",
 				"wing_body_color": true,
+				"flare_depth": 0.055,
+				"flare_width": 0.065,
+				"flare_body_color": true,
+				"flare_bevel": 0.75,
 			}
 		_:
 			# Toyota AE86: Compact upright 3-door hatchback/liftback, taller cabin, sloped hatch glass & ducktail
@@ -333,7 +393,13 @@ static func _get_car_spec(style: String) -> Dictionary:
 				"trim_color": Color(0.08, 0.08, 0.10), # Panda black bumpers & skirts
 				"wheel_center_color": Color(0.72, 0.54, 0.22), # Vintage SSR gold
 				"half_width": 0.82,
-				"wheel_track": 0.81,
+				"wheel_track": 0.76,
+				"wheel_x_front": 0.75,
+				"wheel_x_rear": 0.76,
+				"wheel_y": 0.355,
+				"wheel_radius": 0.335,
+				"wheel_rest": 0.20,
+				"wheel_travel": 0.24,
 				"front_z": 1.94,
 				"rear_z": 1.90,
 				"hood_y": 0.64,
@@ -355,6 +421,10 @@ static func _get_car_spec(style: String) -> Dictionary:
 				"fixed_coupe_headlights": false,
 				"wing_type": "ducktail",
 				"wing_body_color": false,
+				"flare_depth": 0.048,
+				"flare_width": 0.055,
+				"flare_body_color": false,
+				"flare_bevel": 0.95,
 			}
 
 static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictionary:
@@ -385,28 +455,35 @@ static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictio
 	var rg_top: float = float(spec["rg_top_z"])
 	var rg_bot: float = float(spec["rg_bot_z"])
 
-	# Longitudinal stations (front -Z to rear +Z)
-	var z_stations: Array[float] = [
+	# Longitudinal stations (front -Z to rear +Z), including dense arch stations around +/-1.25
+	var raw_stations: Array[float] = [
 		-fz,
 		-fz + 0.14,
 		-fz + 0.42,
-		-1.25,
-		-0.90,
+		-1.70, -1.66, -1.56, -1.42, -1.25, -1.08, -0.94, -0.84, -0.80,
 		ws_bot,
 		ws_top,
 		0.15,
 		rg_top,
 		lerpf(rg_top, rg_bot, 0.5),
 		rg_bot,
-		1.25,
+		0.80, 0.84, 0.94, 1.08, 1.25, 1.42, 1.56, 1.66, 1.70,
 		rz - 0.36,
 		rz - 0.12,
 		rz
 	]
-	z_stations.sort()
+	raw_stations.sort()
+	var z_stations: Array[float] = []
+	for zs in raw_stations:
+		if z_stations.is_empty() or absf(zs - z_stations[z_stations.size() - 1]) > 0.015:
+			z_stations.append(zs)
 
 	var body_rings: Array = []
 	var trim_rings: Array = []
+	var well_center_y: float = float(spec["wheel_y"])
+	var well_radius_z: float = 0.43
+	var well_radius_y: float = float(spec["wheel_radius"]) + 0.075
+	var well_inner_x: float = maxf(0.42, hw_base - 0.36)
 
 	for z in z_stations:
 		# Per-model front nose & rear overhang taper + Coke-bottle waist tuck between axles
@@ -420,24 +497,25 @@ static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictio
 		elif absf(z) < 0.85 and waist_pinch_amt > 0.0:
 			end_taper -= waist_pinch_amt * (1.0 - pow(z / 0.85, 2.0))
 
-		# Subtly curved blister flare around front (-1.25) & rear (+1.25) axles
+		# Subtly curved blister flare + sculpted arch crown clearance around front (-1.25) & rear (+1.25) axles
 		var arch_swell: float = 0.0
+		var arch_profile: float = 0.0
+		var arch_h: float = 0.22
+		var inside_arch: bool = false
 		for axle_z in [-1.25, 1.25]:
 			var dist_a: float = absf(z - axle_z)
 			if dist_a < 0.48:
-				arch_swell = maxf(arch_swell, flare * (0.5 + 0.5 * cos(PI * dist_a / 0.48)))
+				var factor: float = 0.5 + 0.5 * cos(PI * dist_a / 0.48)
+				arch_swell = maxf(arch_swell, flare * factor)
+				arch_profile = maxf(arch_profile, factor)
+			if dist_a < well_radius_z - 0.015:
+				inside_arch = true
+				var t_a: float = clampf(dist_a / well_radius_z, 0.0, 1.0)
+				arch_h = maxf(arch_h, well_center_y + sqrt(maxf(0.0, 1.0 - t_a * t_a)) * well_radius_y)
 
-		# Wheel-well arch clearance height (lifts lower sill around wheels)
-		var arch_cut_y: float = 0.24
-		for axle_z in [-1.25, 1.25]:
-			var da: float = absf(z - axle_z)
-			if da < 0.40:
-				var lift: float = sqrt(maxf(0.0, 1.0 - pow(da / 0.40, 2.0)))
-				arch_cut_y = maxf(arch_cut_y, 0.26 + lift * 0.36)
-
-		var w_belt: float = hw_base * end_taper + arch_swell * 0.65
-		var w_flare: float = hw_base * end_taper + arch_swell + 0.015
-		var w_sill: float = (hw_base - 0.05) * end_taper + arch_swell * 0.45
+		var w_belt: float = hw_base * end_taper + arch_swell * 0.78
+		var w_flare: float = hw_base * end_taper + arch_swell + 0.030
+		var w_sill: float = (hw_base - 0.04) * end_taper + arch_swell * 0.52
 
 		# Upper deck & roofline curve height at station z
 		var y_deck: float = belt_y
@@ -447,8 +525,11 @@ static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictio
 		if z < ws_bot:
 			var t_hood: float = clampf((z - (-fz)) / maxf(0.1, ws_bot - (-fz)), 0.0, 1.0)
 			y_deck = lerpf(hood_y - nose_drop_amt, belt_y + 0.02, smoothstep(0.0, 1.0, t_hood))
-			y_shoulder = y_deck - 0.04
-			w_upper = w_belt * lerpf(0.76 - front_taper_amt * 0.25, 0.90, t_hood)
+			# Keep sculpted front fender crowns smoothly above the wheel well arch ceiling
+			var min_arch_top: float = well_center_y + well_radius_y + 0.035
+			y_deck = maxf(y_deck, lerpf(y_deck, min_arch_top, arch_profile))
+			y_shoulder = maxf(y_deck - 0.035, lerpf(y_deck - 0.035, min_arch_top - 0.015, arch_profile))
+			w_upper = maxf(w_belt * lerpf(0.76 - front_taper_amt * 0.22, 0.90, t_hood), w_flare * (0.93 if arch_profile > 0.2 else 0.0))
 		elif z <= ws_top:
 			var t_ws: float = (z - ws_bot) / maxf(0.05, ws_top - ws_bot)
 			y_deck = lerpf(belt_y + 0.02, roof_y, smoothstep(0.0, 1.0, t_ws))
@@ -470,34 +551,52 @@ static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictio
 			y_shoulder = y_deck - 0.03
 			w_upper = w_belt * lerpf(0.88, 0.80, t_trunk)
 
-		var y_beltline: float = 0.47
+		# Recess lower trim & lower body edge inward to well_inner_x inside wheel arches so tires never clip painted sides
+		var x_trim_low: float = well_inner_x * 0.90 if inside_arch else w_sill * 0.72
+		var x_trim_mid: float = well_inner_x if inside_arch else w_sill
+		var x_trim_top: float = well_inner_x * 1.02 if inside_arch else w_flare * 0.99
+		var trim_bot_y: float = 0.22
+		var trim_top_y: float = 0.47 if inside_arch else minf(0.49, y_shoulder - 0.03)
+
+		var x_body_low: float = well_inner_x if inside_arch else w_sill * 0.96
+		var y_body_low: float = 0.46 if inside_arch else (trim_top_y - 0.01)
+		var y_body_mid: float = maxf(y_body_low + 0.03, arch_h) if inside_arch else maxf(y_body_low + 0.04, 0.56)
+		var y_body_sh: float = maxf(y_body_mid + 0.02, y_shoulder)
+
 		var body_ring: Array[Vector3] = [
-			Vector3(-w_sill * 0.96, maxf(y_beltline, arch_cut_y - 0.04), z),
-			Vector3(-w_flare, maxf(0.57, arch_cut_y), z),
-			Vector3(-w_belt, y_shoulder, z),
+			Vector3(-x_body_low, y_body_low, z),
+			Vector3(-w_flare, y_body_mid, z),
+			Vector3(-w_belt, y_body_sh, z),
 			Vector3(-w_upper, y_deck - 0.02, z),
 			Vector3(0.0, y_deck + (0.018 if z >= ws_top and z <= rg_top else 0.008), z),
 			Vector3(w_upper, y_deck - 0.02, z),
-			Vector3(w_belt, y_shoulder, z),
-			Vector3(w_flare, maxf(0.57, arch_cut_y), z),
-			Vector3(w_sill * 0.96, maxf(y_beltline, arch_cut_y - 0.04), z),
+			Vector3(w_belt, y_body_sh, z),
+			Vector3(w_flare, y_body_mid, z),
+			Vector3(x_body_low, y_body_low, z),
 		]
 		body_rings.append(body_ring)
 
-		# Two-tone lower trim skirt/bumper section (y from arch_cut_y up to 0.48)
-		var trim_top_y: float = minf(0.49, y_shoulder - 0.02)
 		var trim_ring: Array[Vector3] = [
-			Vector3(-w_sill * 0.72, arch_cut_y, z),
-			Vector3(-w_sill, arch_cut_y + 0.04, z),
-			Vector3(-w_flare * 0.99, trim_top_y, z),
-			Vector3(w_flare * 0.99, trim_top_y, z),
-			Vector3(w_sill, arch_cut_y + 0.04, z),
-			Vector3(w_sill * 0.72, arch_cut_y, z),
+			Vector3(-x_trim_low, trim_bot_y, z),
+			Vector3(-x_trim_mid, trim_bot_y + 0.025, z),
+			Vector3(-x_trim_top, trim_top_y, z),
+			Vector3(x_trim_top, trim_top_y, z),
+			Vector3(x_trim_mid, trim_bot_y + 0.025, z),
+			Vector3(x_trim_low, trim_bot_y, z),
 		]
 		trim_rings.append(trim_ring)
 
 	_loft_closed_rings(body_st, body_rings)
 	_loft_closed_rings(trim_st, trim_rings)
+
+	# Recessed matte inner wheel-well liners + tailored sculpted fender flares
+	var well_st := SurfaceTool.new()
+	well_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_build_wheel_wells(well_st, spec, well_center_y, well_radius_z, well_radius_y, well_inner_x)
+
+	var flare_st := SurfaceTool.new()
+	flare_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_build_fender_flares(flare_st, spec, well_center_y, well_radius_z, well_radius_y)
 
 	# Build inset dark glass greenhouse overlay following exact smoothstep cabin curvature
 	_build_greenhouse_glass(glass_st, spec)
@@ -514,6 +613,8 @@ static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictio
 
 	body_st.generate_normals()
 	trim_st.generate_normals()
+	well_st.generate_normals()
+	flare_st.generate_normals()
 	glass_st.generate_normals()
 	door_st.generate_normals()
 	wing_st.generate_normals()
@@ -521,6 +622,8 @@ static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictio
 	var result := {
 		"body": body_st.commit(),
 		"trim": trim_st.commit(),
+		"wells": well_st.commit(),
+		"flares": flare_st.commit(),
 		"glass": glass_st.commit(),
 		"doors": door_st.commit(),
 		"wing": wing_st.commit(),
@@ -563,6 +666,120 @@ static func _cap_ring(st: SurfaceTool, ring: Array, face_rear: bool) -> void:
 			st.add_vertex(center)
 			st.add_vertex(b)
 			st.add_vertex(a)
+
+static func _add_oriented_tri(st: SurfaceTool, ref_outward_from: Vector3, a: Vector3, b: Vector3, c: Vector3) -> void:
+	var out_dir: Vector3 = ((a + b + c) / 3.0) - ref_outward_from
+	if (c - a).cross(b - a).dot(out_dir) >= 0.0:
+		st.add_vertex(a); st.add_vertex(b); st.add_vertex(c)
+	else:
+		st.add_vertex(a); st.add_vertex(c); st.add_vertex(b)
+
+static func _add_oriented_quad(st: SurfaceTool, ref_outward_from: Vector3, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	_add_oriented_tri(st, ref_outward_from, a, b, c)
+	_add_oriented_tri(st, ref_outward_from, a, c, d)
+
+static func _build_wheel_wells(
+	st: SurfaceTool,
+	spec: Dictionary,
+	well_center_y: float,
+	well_radius_z: float,
+	well_radius_y: float,
+	well_inner_x: float
+) -> void:
+	var hw_base: float = float(spec["half_width"])
+	var flare: float = float(spec["fender_flare"])
+	var segs: int = 12
+
+	for axle_z in [-1.25, 1.25]:
+		var wx: float = float(spec["wheel_x_front"] if axle_z < 0.0 else spec["wheel_x_rear"])
+		for side in [-1.0, 1.0]:
+			var hub := Vector3(side * wx, well_center_y, axle_z)
+			# Reference point behind the well (deep inside chassis) so normals point TOWARD the tire/viewer
+			var backing_ref := Vector3(side * (well_inner_x - 0.35), well_center_y, axle_z)
+			var arch_pts_out: Array[Vector3] = []
+			var arch_pts_in: Array[Vector3] = []
+
+			# Start low vertical apron (-Z end), curve smoothly over arch, end low apron (+Z end)
+			for i in range(segs + 1):
+				var theta: float = (float(i) / float(segs)) * PI
+				var z_p: float = axle_z + cos(theta) * well_radius_z
+				var y_p: float = well_center_y + sin(theta) * well_radius_y
+				var swell: float = flare * (0.5 + 0.5 * cos(PI * clampf(absf(z_p - axle_z) / 0.48, 0.0, 1.0)))
+				var x_out: float = hw_base + swell + 0.025
+				arch_pts_out.append(Vector3(side * x_out, y_p, z_p))
+				arch_pts_in.append(Vector3(side * well_inner_x, y_p, z_p))
+
+			# Lower front/rear apron extensions down to y = 0.21
+			var p_rear_low_out := Vector3(arch_pts_out[0].x, 0.21, axle_z + well_radius_z)
+			var p_rear_low_in := Vector3(side * well_inner_x, 0.21, axle_z + well_radius_z)
+			var p_front_low_out := Vector3(arch_pts_out[segs].x, 0.21, axle_z - well_radius_z)
+			var p_front_low_in := Vector3(side * well_inner_x, 0.21, axle_z - well_radius_z)
+			var ring_out: Array[Vector3] = [p_rear_low_out]
+			var ring_in: Array[Vector3] = [p_rear_low_in]
+			for k in range(arch_pts_out.size()):
+				ring_out.append(arch_pts_out[k])
+				ring_in.append(arch_pts_in[k])
+			ring_out.append(p_front_low_out)
+			ring_in.append(p_front_low_in)
+
+			# Inner backing wall facing out toward tire (+side * X)
+			var back_center := Vector3(side * well_inner_x, well_center_y, axle_z)
+			for k in range(ring_in.size() - 1):
+				_add_oriented_tri(st, backing_ref, back_center, ring_in[k], ring_in[k + 1])
+
+			# Curved dark inner liner arch ceiling & side walls facing inward toward tire hub
+			for k in range(ring_out.size() - 1):
+				var mid_p: Vector3 = (ring_out[k] + ring_out[k + 1] + ring_in[k] + ring_in[k + 1]) * 0.25
+				var face_ref: Vector3 = mid_p + (mid_p - hub).normalized() * 0.5
+				_add_oriented_quad(st, face_ref, ring_out[k], ring_in[k], ring_in[k + 1], ring_out[k + 1])
+
+static func _build_fender_flares(
+	st: SurfaceTool,
+	spec: Dictionary,
+	well_center_y: float,
+	well_radius_z: float,
+	well_radius_y: float
+) -> void:
+	var hw_base: float = float(spec["half_width"])
+	var flare: float = float(spec["fender_flare"])
+	var flare_depth: float = float(spec.get("flare_depth", 0.055))
+	var flare_width: float = float(spec.get("flare_width", 0.065))
+	var bevel: float = float(spec.get("flare_bevel", 0.6))
+	var segs: int = 12
+
+	for axle_z in [-1.25, 1.25]:
+		for side in [-1.0, 1.0]:
+			var inner_ref := Vector3(side * (hw_base - 0.28), well_center_y, axle_z)
+			var row_in: Array[Vector3] = []
+			var row_crest: Array[Vector3] = []
+			var row_blend: Array[Vector3] = []
+
+			for i in range(segs + 1):
+				var theta: float = (float(i) / float(segs)) * PI
+				var taper_end: float = sin(theta) # smoothly fades flare depth at bottom skirt ends
+				var local_depth: float = flare_depth * (0.45 + 0.55 * taper_end)
+
+				var cos_t: float = cos(theta)
+				var sin_t: float = sin(theta)
+				var z_in: float = axle_z + cos_t * (well_radius_z - 0.005)
+				var y_in: float = maxf(0.22, well_center_y + sin_t * (well_radius_y - 0.005))
+
+				var z_cr: float = axle_z + cos_t * (well_radius_z + flare_width * 0.55)
+				var y_cr: float = maxf(0.22, well_center_y + sin_t * (well_radius_y + flare_width * 0.55))
+
+				var z_bl: float = axle_z + cos_t * (well_radius_z + flare_width)
+				var y_bl: float = maxf(0.22, well_center_y + sin_t * (well_radius_y + flare_width))
+
+				var swell: float = flare * (0.5 + 0.5 * cos(PI * clampf(absf(z_cr - axle_z) / 0.48, 0.0, 1.0)))
+				var x_body: float = hw_base + swell + 0.025
+
+				row_in.append(Vector3(side * (x_body - 0.012), y_in, z_in))
+				row_crest.append(Vector3(side * (x_body + local_depth), y_cr, z_cr))
+				row_blend.append(Vector3(side * (x_body + local_depth * (0.28 * (1.0 - bevel * 0.4))), y_bl, z_bl))
+
+			for k in range(segs):
+				_add_oriented_quad(st, inner_ref, row_in[k], row_crest[k], row_crest[k + 1], row_in[k + 1])
+				_add_oriented_quad(st, inner_ref, row_crest[k], row_blend[k], row_blend[k + 1], row_crest[k + 1])
 
 static func _add_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
 	st.add_vertex(a)

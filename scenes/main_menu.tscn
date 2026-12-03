@@ -253,9 +253,9 @@ color = Color(0.04, 0.05, 0.08, 0.55)
 
 [node name="GameTitle" type="VBoxContainer" parent="MenuCanvas"]
 offset_left = 70.0
-offset_top = 65.0
+offset_top = 24.0
 offset_right = 430.0
-offset_bottom = 145.0
+offset_bottom = 98.0
 mouse_filter = 2
 theme_override_constants/separation = 2
 
@@ -446,14 +446,10 @@ stretch_mode = 5
 
 [node name="MapsContainer" type="MarginContainer" parent="MenuCanvas"]
 visible = false
-anchors_preset = 4
-anchor_top = 0.5
-anchor_bottom = 0.5
 offset_left = 70.0
-offset_top = -275.0
+offset_top = 122.0
 offset_right = 430.0
-offset_bottom = 275.0
-grow_vertical = 2
+offset_bottom = 688.0
 
 [node name="VBox" type="VBoxContainer" parent="MenuCanvas/MapsContainer"]
 layout_mode = 2
@@ -684,18 +680,14 @@ stretch_mode = 5
 
 [node name="CarSelectContainer" type="MarginContainer" parent="MenuCanvas"]
 visible = false
-anchors_preset = 4
-anchor_top = 0.5
-anchor_bottom = 0.5
 offset_left = 70.0
-offset_top = -250.0
+offset_top = 122.0
 offset_right = 450.0
-offset_bottom = 250.0
-grow_vertical = 2
+offset_bottom = 688.0
 
 [node name="VBox" type="VBoxContainer" parent="MenuCanvas/CarSelectContainer"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 8
 
 [node name="HeaderBox" type="VBoxContainer" parent="MenuCanvas/CarSelectContainer/VBox"]
 layout_mode = 2
@@ -717,7 +709,7 @@ theme_override_font_sizes/font_size = 11
 text = "CHOOSE JDM DRIFT MACHINE"
 
 [node name="CarAE86Button" type="Button" parent="MenuCanvas/CarSelectContainer/VBox"]
-custom_minimum_size = Vector2(380, 80)
+custom_minimum_size = Vector2(380, 70)
 layout_mode = 2
 focus_neighbor_top = NodePath("../BackToMapsButton")
 focus_neighbor_bottom = NodePath("../CarRX7Button")
@@ -774,7 +766,7 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="CarRX7Button" type="Button" parent="MenuCanvas/CarSelectContainer/VBox"]
-custom_minimum_size = Vector2(380, 80)
+custom_minimum_size = Vector2(380, 70)
 layout_mode = 2
 focus_neighbor_top = NodePath("../CarAE86Button")
 focus_neighbor_bottom = NodePath("../CarS15Button")
@@ -831,7 +823,7 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="CarS15Button" type="Button" parent="MenuCanvas/CarSelectContainer/VBox"]
-custom_minimum_size = Vector2(380, 80)
+custom_minimum_size = Vector2(380, 70)
 layout_mode = 2
 focus_neighbor_top = NodePath("../CarRX7Button")
 focus_neighbor_bottom = NodePath("../StartDriftButton")

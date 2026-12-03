@@ -730,12 +730,14 @@ func _build_garage_upgrade_ui() -> void:
 	var car_vbox := get_node_or_null("MenuCanvas/CarSelectContainer/VBox") as VBoxContainer
 	if car_vbox != null:
 		if car_select_panel != null:
-			car_select_panel.offset_top = -318.0
-			car_select_panel.offset_bottom = 318.0
-		car_vbox.add_theme_constant_override("separation", 6)
+			car_select_panel.anchor_top = 0.0
+			car_select_panel.anchor_bottom = 0.0
+			car_select_panel.offset_top = 114.0
+			car_select_panel.offset_bottom = 696.0
+		car_vbox.add_theme_constant_override("separation", 5)
 		for b in [car_ae86_button, car_rx7_button, car_s15_button, start_drift_button, back_to_maps_button]:
 			if b != null:
-				b.custom_minimum_size = Vector2(380, 68)
+				b.custom_minimum_size = Vector2(380, 58)
 
 		var bolt_svg := """<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
 			<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
@@ -755,7 +757,7 @@ func _build_garage_upgrade_ui() -> void:
 		if turbo_img.load_svg_from_string(turbo_svg, 1.0) == OK:
 			turbo_tex = ImageTexture.create_from_image(turbo_img)
 
-		var upg_card := _create_custom_card_button("UPGRADE SPEED ($50 / $100)", "", bolt_tex, Vector2(380, 68))
+		var upg_card := _create_custom_card_button("UPGRADE SPEED ($50 / $100)", "", bolt_tex, Vector2(380, 56))
 		upgrade_speed_button = upg_card.button
 		upgrade_speed_button.name = "UpgradeSpeedButton"
 		upgrade_speed_sub = upg_card.sub
@@ -764,7 +766,7 @@ func _build_garage_upgrade_ui() -> void:
 		car_vbox.move_child(upgrade_speed_button, start_idx)
 		upgrade_speed_button.pressed.connect(_on_upgrade_speed_pressed)
 
-		var turbo_card := _create_custom_card_button("UPGRADE TURBO ($60 / $120 / $250)", "", turbo_tex, Vector2(380, 68))
+		var turbo_card := _create_custom_card_button("UPGRADE TURBO ($60 / $120 / $250)", "", turbo_tex, Vector2(380, 56))
 		upgrade_turbo_button = turbo_card.button
 		upgrade_turbo_button.name = "UpgradeTurboButton"
 		upgrade_turbo_sub = turbo_card.sub
