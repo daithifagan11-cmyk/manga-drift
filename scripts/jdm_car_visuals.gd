@@ -36,6 +36,8 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "") -> vo
 		child.queue_free()
 
 	var spec: Dictionary = _get_car_spec(style)
+	if "wheel_track_half_width" in car_node:
+		car_node.wheel_track_half_width = float(spec["wheel_track"])
 	var meshes: Dictionary = _get_or_build_body_meshes(style, spec)
 
 	# 1. Primary painted bodywork (smoothed JDM silhouette + subtly curved fenders)
@@ -185,8 +187,9 @@ static func _apply_popup_headlights(car_model: Node3D, spec: Dictionary, trim_ma
 	lens_mat.emission_energy_multiplier = 2.8
 
 	var hx: float = float(spec["half_width"]) * 0.64
-	var hz: float = -float(spec["front_z"]) + 0.30
-	var hy: float = float(spec["hood_y"]) + 0.05
+	var hz: float = -float(spec["front_z"]) + (0.28 if str(spec["wing_type"]) == "lip" else 0.34)
+	var hy: float = float(spec["hood_y"]) + float(spec.get("headlight_y_offset", 0.04))
+	var is_coupe_lamps: bool = bool(spec.get("fixed_coupe_headlights", false))
 
 	for idx in range(2):
 		var node_name: String = "PopUpHeadlightL" if idx == 0 else "PopUpHeadlightR"
@@ -199,27 +202,27 @@ static func _apply_popup_headlights(car_model: Node3D, spec: Dictionary, trim_ma
 		var pod := popup.get_node_or_null("Pod") as MeshInstance3D
 		if pod != null:
 			var pod_box := BoxMesh.new()
-			pod_box.size = Vector3(0.32, 0.14, 0.26)
+			pod_box.size = Vector3(0.36, 0.09, 0.22) if is_coupe_lamps else Vector3(0.32, 0.14, 0.26)
 			pod_box.material = pod_mat
 			pod.mesh = pod_box
-			pod.transform = Transform3D(Basis(Vector3.RIGHT, 0.16), Vector3.ZERO)
+			pod.transform = Transform3D(Basis(Vector3.RIGHT, 0.05 if is_coupe_lamps else 0.16), Vector3.ZERO)
 
 		var lens := popup.get_node_or_null("Lens") as MeshInstance3D
 		if lens != null:
 			var lens_box := BoxMesh.new()
-			lens_box.size = Vector3(0.27, 0.105, 0.035)
+			lens_box.size = Vector3(0.33, 0.075, 0.035) if is_coupe_lamps else Vector3(0.27, 0.105, 0.035)
 			lens_box.material = lens_mat
 			lens.mesh = lens_box
-			lens.transform = Transform3D(Basis.IDENTITY, Vector3(0.0, -0.005, -0.132))
+			lens.transform = Transform3D(Basis.IDENTITY, Vector3(0.0, -0.005, -0.115 if is_coupe_lamps else -0.132))
 
 		if popup.get_node_or_null("Bezel") == null:
 			var bezel := MeshInstance3D.new()
 			bezel.name = "Bezel"
 			var b_box := BoxMesh.new()
-			b_box.size = Vector3(0.30, 0.125, 0.03)
+			b_box.size = Vector3(0.35, 0.088, 0.03) if is_coupe_lamps else Vector3(0.30, 0.125, 0.03)
 			b_box.material = trim_mat
 			bezel.mesh = b_box
-			bezel.position = Vector3(0.0, -0.005, -0.12)
+			bezel.position = Vector3(0.0, -0.005, -0.105 if is_coupe_lamps else -0.12)
 			popup.add_child(bezel)
 
 static func _apply_ssr_wheels(car_node: Node3D, spec: Dictionary) -> void:
@@ -261,68 +264,95 @@ static func _apply_ssr_wheels(car_node: Node3D, spec: Dictionary) -> void:
 static func _get_car_spec(style: String) -> Dictionary:
 	match style:
 		"rx7":
+			# Mazda RX-7 FD: Lowest, widest, curvy long-hood fastback with pronounced blister fenders
 			return {
 				"paint_color": Color(0.08, 0.21, 0.50), # Sapphire / Montego Blue
 				"paint_metallic": 0.42,
 				"trim_color": Color(0.09, 0.10, 0.12),
 				"wheel_center_color": Color(0.78, 0.68, 0.40), # Champagne SSR gold
-				"half_width": 0.88,
-				"front_z": 2.04,
-				"rear_z": 2.00,
-				"hood_y": 0.63,
-				"belt_y": 0.72,
-				"roof_y": 1.18,
-				"tail_y": 0.64,
-				"fender_flare": 0.075,
-				"tumblehome": 0.60,
-				"ws_bot_z": -0.62,
-				"ws_top_z": -0.10,
-				"rg_top_z": 0.42,
-				"rg_bot_z": 1.46,
+				"half_width": 0.94,
+				"wheel_track": 0.90,
+				"front_z": 2.20,
+				"rear_z": 2.06,
+				"hood_y": 0.55,
+				"belt_y": 0.69,
+				"roof_y": 1.13,
+				"tail_y": 0.61,
+				"fender_flare": 0.105,
+				"front_taper": 0.22,
+				"rear_taper": 0.14,
+				"waist_pinch": 0.045,
+				"nose_drop": 0.18,
+				"tumblehome": 0.56,
+				"ws_bot_z": -0.44,
+				"ws_top_z": 0.08,
+				"rg_top_z": 0.44,
+				"rg_bot_z": 1.64,
+				"b_z": 0.34,
+				"headlight_y_offset": 0.025,
+				"fixed_coupe_headlights": false,
 				"wing_type": "hoop",
 				"wing_body_color": true,
 			}
 		"s13":
+			# Nissan Silvia S13: Elongated, low-slung notchback coupe (long hood, short rear glass, long flat trunk deck)
 			return {
 				"paint_color": Color(0.80, 0.11, 0.14), # Crimson Cherry Red
 				"paint_metallic": 0.28,
 				"trim_color": Color(0.13, 0.14, 0.17), # S13 two-tone gunmetal lower
 				"wheel_center_color": Color(0.75, 0.56, 0.22), # Bronze-gold SSR
-				"half_width": 0.85,
-				"front_z": 2.08,
-				"rear_z": 2.04,
-				"hood_y": 0.65,
-				"belt_y": 0.74,
-				"roof_y": 1.22,
-				"tail_y": 0.66,
-				"fender_flare": 0.058,
+				"half_width": 0.86,
+				"wheel_track": 0.84,
+				"front_z": 2.18,
+				"rear_z": 2.14,
+				"hood_y": 0.58,
+				"belt_y": 0.71,
+				"roof_y": 1.17,
+				"tail_y": 0.64,
+				"fender_flare": 0.068,
+				"front_taper": 0.13,
+				"rear_taper": 0.08,
+				"waist_pinch": 0.012,
+				"nose_drop": 0.15,
 				"tumblehome": 0.66,
-				"ws_bot_z": -0.66,
-				"ws_top_z": -0.14,
+				"ws_bot_z": -0.52,
+				"ws_top_z": -0.02,
 				"rg_top_z": 0.42,
-				"rg_bot_z": 0.94, # Classic S13 notchback short rear glass
+				"rg_bot_z": 0.96, # Classic S13 notchback short rear glass -> long rear trunk deck
+				"b_z": 0.28,
+				"headlight_y_offset": -0.02,
+				"fixed_coupe_headlights": true,
 				"wing_type": "lip",
 				"wing_body_color": true,
 			}
 		_:
+			# Toyota AE86: Compact upright 3-door hatchback/liftback, taller cabin, sloped hatch glass & ducktail
 			return {
 				"paint_color": Color(0.93, 0.94, 0.95), # Classic AE86 Panda White
 				"paint_metallic": 0.12,
 				"trim_color": Color(0.08, 0.08, 0.10), # Panda black bumpers & skirts
 				"wheel_center_color": Color(0.72, 0.54, 0.22), # Vintage SSR gold
-				"half_width": 0.83,
-				"front_z": 2.02,
-				"rear_z": 1.98,
+				"half_width": 0.82,
+				"wheel_track": 0.81,
+				"front_z": 1.94,
+				"rear_z": 1.90,
 				"hood_y": 0.64,
-				"belt_y": 0.74,
-				"roof_y": 1.25,
-				"tail_y": 0.67,
+				"belt_y": 0.76,
+				"roof_y": 1.29,
+				"tail_y": 0.68,
 				"fender_flare": 0.055,
-				"tumblehome": 0.70,
-				"ws_bot_z": -0.66,
-				"ws_top_z": -0.18,
-				"rg_top_z": 0.48,
-				"rg_bot_z": 1.68, # Classic AE86 fastback glass hatch
+				"front_taper": 0.08,
+				"rear_taper": 0.06,
+				"waist_pinch": 0.0,
+				"nose_drop": 0.13,
+				"tumblehome": 0.75,
+				"ws_bot_z": -0.68,
+				"ws_top_z": -0.22,
+				"rg_top_z": 0.56,
+				"rg_bot_z": 1.66, # Classic AE86 sloped rear liftback hatch glass
+				"b_z": 0.30,
+				"headlight_y_offset": 0.055,
+				"fixed_coupe_headlights": false,
 				"wing_type": "ducktail",
 				"wing_body_color": false,
 			}
@@ -345,6 +375,10 @@ static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictio
 	var belt_y: float = float(spec["belt_y"])
 	var roof_y: float = float(spec["roof_y"])
 	var flare: float = float(spec["fender_flare"])
+	var front_taper_amt: float = float(spec["front_taper"])
+	var rear_taper_amt: float = float(spec["rear_taper"])
+	var waist_pinch_amt: float = float(spec["waist_pinch"])
+	var nose_drop_amt: float = float(spec["nose_drop"])
 	var tumble: float = float(spec["tumblehome"])
 	var ws_bot: float = float(spec["ws_bot_z"])
 	var ws_top: float = float(spec["ws_top_z"])
@@ -375,21 +409,23 @@ static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictio
 	var trim_rings: Array = []
 
 	for z in z_stations:
-		# Smooth taper at front & rear overhangs
+		# Per-model front nose & rear overhang taper + Coke-bottle waist tuck between axles
 		var end_taper: float = 1.0
 		if z < -1.35:
 			var t_f: float = clampf((-1.35 - z) / maxf(0.1, fz - 1.35), 0.0, 1.0)
-			end_taper = 1.0 - 0.10 * (t_f * t_f)
+			end_taper = 1.0 - front_taper_amt * (t_f * t_f)
 		elif z > 1.35:
 			var t_r: float = clampf((z - 1.35) / maxf(0.1, rz - 1.35), 0.0, 1.0)
-			end_taper = 1.0 - 0.07 * (t_r * t_r)
+			end_taper = 1.0 - rear_taper_amt * (t_r * t_r)
+		elif absf(z) < 0.85 and waist_pinch_amt > 0.0:
+			end_taper -= waist_pinch_amt * (1.0 - pow(z / 0.85, 2.0))
 
 		# Subtly curved blister flare around front (-1.25) & rear (+1.25) axles
 		var arch_swell: float = 0.0
 		for axle_z in [-1.25, 1.25]:
 			var dist_a: float = absf(z - axle_z)
-			if dist_a < 0.46:
-				arch_swell = maxf(arch_swell, flare * (0.5 + 0.5 * cos(PI * dist_a / 0.46)))
+			if dist_a < 0.48:
+				arch_swell = maxf(arch_swell, flare * (0.5 + 0.5 * cos(PI * dist_a / 0.48)))
 
 		# Wheel-well arch clearance height (lifts lower sill around wheels)
 		var arch_cut_y: float = 0.24
@@ -410,9 +446,9 @@ static func _get_or_build_body_meshes(style: String, spec: Dictionary) -> Dictio
 
 		if z < ws_bot:
 			var t_hood: float = clampf((z - (-fz)) / maxf(0.1, ws_bot - (-fz)), 0.0, 1.0)
-			y_deck = lerpf(hood_y - 0.14, belt_y + 0.02, smoothstep(0.0, 1.0, t_hood))
+			y_deck = lerpf(hood_y - nose_drop_amt, belt_y + 0.02, smoothstep(0.0, 1.0, t_hood))
 			y_shoulder = y_deck - 0.04
-			w_upper = w_belt * lerpf(0.76, 0.90, t_hood)
+			w_upper = w_belt * lerpf(0.76 - front_taper_amt * 0.25, 0.90, t_hood)
 		elif z <= ws_top:
 			var t_ws: float = (z - ws_bot) / maxf(0.05, ws_top - ws_bot)
 			y_deck = lerpf(belt_y + 0.02, roof_y, smoothstep(0.0, 1.0, t_ws))
@@ -574,14 +610,17 @@ static func _build_greenhouse_glass(st: SurfaceTool, spec: Dictionary) -> void:
 		_add_quad(st, Vector3(-w1, y1, z1), Vector3(-w0, y0, z0), Vector3(w0, y0, z0), Vector3(w1, y1, z1))
 
 	# Left & right side greenhouse windows (door glass + rear quarter glass separated by B-pillar gap)
-	var b_z: float = 0.24
-	var x_low: float = hw * 0.92 + 0.022
-	var x_high: float = hw * tumble * 0.98 + 0.022
+	var b_z: float = float(spec.get("b_z", 0.28))
+	var waist_pinch: float = float(spec.get("waist_pinch", 0.0))
+	var x_low: float = (hw - waist_pinch * 0.45) * 0.92 + 0.024
+	var x_high: float = (hw - waist_pinch * 0.35) * tumble * 0.98 + 0.024
 	var y_win_bot: float = belt_y + 0.045
 	var y_win_top: float = roof_y - 0.045
+	var rq_bot_end: float = minf(rg_bot - 0.08, maxf(b_z + 0.20, rg_top + 0.24))
+	var rq_top_end: float = maxf(b_z + 0.08, rg_top - 0.03)
 	var side_segments := [
-		[ws_bot + 0.22, b_z - 0.035, ws_top + 0.04, b_z - 0.035],   # Main door window
-		[b_z + 0.035, rg_top + 0.26, b_z + 0.035, rg_top - 0.03],    # Rear quarter window
+		[ws_bot + 0.16, b_z - 0.035, ws_top + 0.04, b_z - 0.035],   # Main door window
+		[b_z + 0.035, rq_bot_end, b_z + 0.035, rq_top_end],         # Rear quarter window tailored to hatch/coupe
 	]
 	for seg in side_segments:
 		var zb0: float = seg[0]
@@ -612,28 +651,32 @@ static func _build_door_details(st: SurfaceTool, spec: Dictionary) -> void:
 	var belt_y: float = float(spec["belt_y"])
 	var roof_y: float = float(spec["roof_y"])
 	var tumble: float = float(spec["tumblehome"])
+	var ws_bot: float = float(spec["ws_bot_z"])
+	var b_z: float = float(spec.get("b_z", 0.28))
+	var waist_pinch: float = float(spec.get("waist_pinch", 0.0))
 
-	var x_flank: float = hw + 0.016
-	var x_belt: float = hw + 0.008
-	var x_handle: float = hw + 0.022
-	var door_front_z: float = -0.66
-	var door_rear_z: float = 0.34
-	var b_z: float = 0.24
+	var eff_hw: float = hw - waist_pinch * 0.5
+	var x_flank: float = eff_hw + 0.016
+	var x_belt: float = eff_hw + 0.008
+	var x_handle: float = eff_hw + 0.022
+	var door_front_z: float = ws_bot - 0.02
+	var door_rear_z: float = b_z + 0.12
 
 	for side in [-1.0, 1.0]:
 		# 1. Vertical front & rear door panel seams
-		_add_box_to_st(st, Vector3(side * x_flank, 0.61, door_front_z), Vector3(0.014, 0.23, 0.018))
-		_add_box_to_st(st, Vector3(side * x_flank, 0.61, door_rear_z), Vector3(0.014, 0.23, 0.018))
-		# 2. Horizontal side molding / rub strip contrasting against white/painted door
-		_add_box_to_st(st, Vector3(side * x_flank, 0.56, (door_front_z + door_rear_z) * 0.5), Vector3(0.018, 0.032, door_rear_z - door_front_z))
-		# 3. Crisp black window sill beltline trim
-		_add_box_to_st(st, Vector3(side * (x_belt * 0.94), belt_y + 0.025, 0.05), Vector3(0.022, 0.025, 1.28))
+		_add_box_to_st(st, Vector3(side * x_flank, 0.60, door_front_z), Vector3(0.014, 0.22, 0.018))
+		_add_box_to_st(st, Vector3(side * x_flank, 0.60, door_rear_z), Vector3(0.014, 0.22, 0.018))
+		# 2. Horizontal side molding / character strip contrasting against door skin
+		_add_box_to_st(st, Vector3(side * x_flank, 0.56, (door_front_z + door_rear_z) * 0.5), Vector3(0.018, 0.030, door_rear_z - door_front_z))
+		# 3. Crisp dark window sill beltline trim
+		var belt_mid_z: float = (door_front_z + door_rear_z + 0.25) * 0.5
+		_add_box_to_st(st, Vector3(side * (x_belt * 0.94), belt_y + 0.025, belt_mid_z), Vector3(0.022, 0.025, (door_rear_z - door_front_z) + 0.28))
 		# 4. Recessed door handle near rear door seam
-		_add_box_to_st(st, Vector3(side * x_handle, belt_y - 0.06, door_rear_z - 0.14), Vector3(0.026, 0.036, 0.16))
+		_add_box_to_st(st, Vector3(side * x_handle, belt_y - 0.06, door_rear_z - 0.14), Vector3(0.026, 0.034, 0.16))
 
 		# 5. B-pillar vertical divider between front door window and rear quarter window
-		var x_p_bot: float = side * (hw * 0.92 + 0.024)
-		var x_p_top: float = side * (hw * tumble * 0.98 + 0.024)
+		var x_p_bot: float = side * (eff_hw * 0.92 + 0.025)
+		var x_p_top: float = side * (eff_hw * tumble * 0.98 + 0.025)
 		var y_p_bot: float = belt_y + 0.035
 		var y_p_top: float = roof_y - 0.025
 		var half_w_p: float = 0.032
@@ -646,19 +689,21 @@ static func _build_spoiler_mesh(st: SurfaceTool, spec: Dictionary) -> void:
 	var rz: float = float(spec["rear_z"])
 	var belt_y: float = float(spec["belt_y"])
 	var wing_type: String = str(spec["wing_type"])
-	var hw: float = float(spec["half_width"]) * 0.82
+	var hw: float = float(spec["half_width"]) * 0.80
 
 	if wing_type == "hoop":
-		# Classic RX-7 curved street wing with side pylons
-		_add_box_to_st(st, Vector3(0.0, belt_y + 0.16, rz - 0.14), Vector3(hw * 2.0, 0.045, 0.20))
-		_add_box_to_st(st, Vector3(-hw + 0.06, belt_y + 0.07, rz - 0.14), Vector3(0.06, 0.16, 0.22))
-		_add_box_to_st(st, Vector3(hw - 0.06, belt_y + 0.07, rz - 0.14), Vector3(0.06, 0.16, 0.22))
+		# Classic RX-7 curved FD street hoop wing with swept side pylons
+		_add_box_to_st(st, Vector3(0.0, belt_y + 0.165, rz - 0.16), Vector3(hw * 1.94, 0.042, 0.22))
+		_add_box_to_st(st, Vector3(-hw + 0.06, belt_y + 0.075, rz - 0.16), Vector3(0.065, 0.17, 0.24))
+		_add_box_to_st(st, Vector3(hw - 0.06, belt_y + 0.075, rz - 0.16), Vector3(0.065, 0.17, 0.24))
 	elif wing_type == "lip":
-		# Subtle vintage S13 decklid spoiler
-		_add_box_to_st(st, Vector3(0.0, belt_y + 0.055, rz - 0.12), Vector3(hw * 1.92, 0.075, 0.16))
+		# Sleek S13 coupe rear decklid wing with center twin supports
+		_add_box_to_st(st, Vector3(0.0, belt_y + 0.09, rz - 0.14), Vector3(hw * 1.90, 0.040, 0.17))
+		_add_box_to_st(st, Vector3(-hw * 0.45, belt_y + 0.035, rz - 0.14), Vector3(0.06, 0.09, 0.14))
+		_add_box_to_st(st, Vector3(hw * 0.45, belt_y + 0.035, rz - 0.14), Vector3(0.06, 0.09, 0.14))
 	else:
-		# Classic AE86 rear ducktail lip
-		_add_box_to_st(st, Vector3(0.0, belt_y + 0.05, rz - 0.14), Vector3(hw * 1.88, 0.08, 0.14))
+		# Classic AE86 rear hatchback ducktail lip
+		_add_box_to_st(st, Vector3(0.0, belt_y + 0.055, rz - 0.12), Vector3(hw * 1.88, 0.085, 0.14))
 
 static func _add_box_to_st(st: SurfaceTool, center: Vector3, sz: Vector3) -> void:
 	var hx := sz.x * 0.5
