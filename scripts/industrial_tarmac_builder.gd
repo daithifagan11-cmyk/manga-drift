@@ -367,20 +367,8 @@ func _spawn_distant_treelines() -> void:
 	tree_root.name = "DistantTreelines"
 	add_child(tree_root)
 
-	var trunk_mat := ForestUtils.create_pine_bark_material()
-	var canopy_mat := ForestUtils.create_pine_needle_material()
-
-	var trunk_mesh := CylinderMesh.new()
-	trunk_mesh.top_radius = 0.4
-	trunk_mesh.bottom_radius = 0.6
-	trunk_mesh.height = 5.0
-	trunk_mesh.material = trunk_mat
-
-	var canopy_mesh := CylinderMesh.new()
-	canopy_mesh.top_radius = 0.1
-	canopy_mesh.bottom_radius = 3.5
-	canopy_mesh.height = 12.0
-	canopy_mesh.material = canopy_mat
+	var trunk_mesh := ForestUtils.create_oak_trunk_and_branches_mesh()
+	var canopy_mesh := ForestUtils.create_oak_canopy_mesh()
 
 	var total_trees: int = 160
 	var mm_trunks := MultiMeshInstance3D.new()
@@ -450,13 +438,18 @@ func _spawn_distant_treelines() -> void:
 		_set_tree_instance(mm_trunks, mm_canopies, tree_idx, pos)
 		tree_idx += 1
 
-	WebPerfUtils.disable_shadows_on_subtree(tree_root)
+	mm_trunks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mm_canopies.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	WebPerfUtils.disable_shadows_on_subtree(mm_stumps)
 
 func _set_tree_instance(mm_t: MultiMeshInstance3D, mm_c: MultiMeshInstance3D, idx: int, pos: Vector3) -> void:
-	var tf_t := Transform3D(Basis.IDENTITY, pos + Vector3(0.0, 2.5, 0.0))
-	var tf_c := Transform3D(Basis.IDENTITY, pos + Vector3(0.0, 8.5, 0.0))
-	mm_t.multimesh.set_instance_transform(idx, tf_t)
-	mm_c.multimesh.set_instance_transform(idx, tf_c)
+	var s: float = randf_range(0.95, 1.45)
+	var sxz: float = s * randf_range(0.90, 1.15)
+	var rot_y: float = randf_range(0.0, TAU)
+	var b := Basis(Vector3.UP, rot_y).scaled(Vector3(sxz, s, sxz))
+	var tf := Transform3D(b, pos - Vector3(0.0, 0.25, 0.0))
+	mm_t.multimesh.set_instance_transform(idx, tf)
+	mm_c.multimesh.set_instance_transform(idx, tf)
 
 func _place_car_at_grid() -> void:
 	var chosen_car_path: String = ""

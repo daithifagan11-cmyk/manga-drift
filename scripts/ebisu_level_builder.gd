@@ -392,14 +392,7 @@ func _spawn_dense_pine_forest(curve: Curve3D, hw: float) -> void:
 	var min_clearance: float = (road_width * 0.5) + 6.0 # Extra safety margin
 	var baked_pts: PackedVector3Array = curve.get_baked_points()
 
-	var pine_mesh := CylinderMesh.new()
-	pine_mesh.top_radius = 0.0
-	pine_mesh.bottom_radius = 3.4
-	pine_mesh.height = 9.0
-	pine_mesh.radial_segments = 6
-
-	var pine_mat := ForestUtils.create_pine_needle_material()
-	pine_mesh.material = pine_mat
+	var oak_mesh := ForestUtils.create_oak_tree_mesh()
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 987654
@@ -427,16 +420,16 @@ func _spawn_dense_pine_forest(curve: Curve3D, hw: float) -> void:
 		if too_close:
 			continue # Skip spawning this tree/stump if it touches the road
 
-		var scale_y := rng.randf_range(0.85, 1.45)
-		var scale_xz := rng.randf_range(0.85, 1.25)
+		var scale_y := rng.randf_range(0.85, 1.40)
+		var scale_xz := rng.randf_range(0.82, 1.32)
 		var rot_y := rng.randf_range(0.0, TAU)
 		var b := Basis(Vector3.UP, rot_y).scaled(Vector3(scale_xz, scale_y, scale_xz))
-		var pos := Vector3(tx, scale_y * 4.5 - 0.25, tz)
+		var pos := Vector3(tx, -0.15, tz)
 		transforms.append(Transform3D(b, pos))
 
 	var multi_mesh := MultiMesh.new()
 	multi_mesh.transform_format = MultiMesh.TRANSFORM_3D
-	multi_mesh.mesh = pine_mesh
+	multi_mesh.mesh = oak_mesh
 	multi_mesh.instance_count = transforms.size()
 	for i in range(transforms.size()):
 		multi_mesh.set_instance_transform(i, transforms[i])
@@ -609,17 +602,8 @@ func _spawn_realistic_forest_and_stumps(curve: Curve3D) -> void:
 	stump_mat.albedo_texture = ForestUtils.create_stump_rings_material().albedo_texture
 	stump_mesh.material = stump_mat
 
-	var trunk_mesh := CylinderMesh.new()
-	trunk_mesh.top_radius = 0.24
-	trunk_mesh.bottom_radius = 0.42
-	trunk_mesh.height = 3.0
-	trunk_mesh.material = bark_mat
-
-	var canopy_mesh := CylinderMesh.new()
-	canopy_mesh.top_radius = 0.05
-	canopy_mesh.bottom_radius = 2.4
-	canopy_mesh.height = 7.5
-	canopy_mesh.material = needle_mat
+	var trunk_mesh := ForestUtils.create_oak_trunk_and_branches_mesh()
+	var canopy_mesh := ForestUtils.create_oak_canopy_mesh()
 
 	# Ensure trees and stumps stay strictly off the asphalt road
 	var min_clearance: float = (road_width * 0.5) + 6.0 # Extra safety margin
@@ -668,20 +652,23 @@ func _spawn_realistic_forest_and_stumps(curve: Curve3D) -> void:
 
 			if tree_too_close:
 				continue # Skip spawning this tree/stump if it touches the road
-				var tree_root := Node3D.new()
-				tree_root.position = tree_pos
+			var tree_root := Node3D.new()
+			var t_scale := rng.randf_range(0.85, 1.32)
+			tree_root.position = tree_pos - Vector3(0.0, 0.2, 0.0)
+			tree_root.rotation.y = rng.randf_range(0.0, TAU)
+			tree_root.scale = Vector3(t_scale * rng.randf_range(0.9, 1.12), t_scale, t_scale * rng.randf_range(0.9, 1.12))
 
-				var trunk := MeshInstance3D.new()
-				trunk.mesh = trunk_mesh
-				trunk.position = Vector3(0, 1.5, 0)
-				tree_root.add_child(trunk)
+			var trunk := MeshInstance3D.new()
+			trunk.mesh = trunk_mesh
+			trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			tree_root.add_child(trunk)
 
-				var canopy := MeshInstance3D.new()
-				canopy.mesh = canopy_mesh
-				canopy.position = Vector3(0, 5.5, 0)
-				tree_root.add_child(canopy)
+			var canopy := MeshInstance3D.new()
+			canopy.mesh = canopy_mesh
+			canopy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			tree_root.add_child(canopy)
 
-				add_child(tree_root)
+			add_child(tree_root)
 
 func _place_car_at_grid() -> void:
 	var chosen_car_path: String = ""
