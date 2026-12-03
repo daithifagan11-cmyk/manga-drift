@@ -3,6 +3,7 @@ extends VehicleBody3D
 
 const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
 const JdmCarVisuals = preload("res://scripts/jdm_car_visuals.gd")
+const JdmEngineAudio = preload("res://scripts/jdm_engine_audio.gd")
 
 signal drift_updated(info: Dictionary)
 signal combo_increased(new_multiplier: int)
@@ -94,6 +95,16 @@ var _had_hard_throttle: bool = false
 var _hard_throttle_grace: float = 0.0
 var _turbo_flutter_cooldown: float = 0.0
 
+var engine_rpm: float = 950.0
+var current_gear: int = 1
+var _engine_profile: Dictionary = {}
+var _engine_low_player: AudioStreamPlayer
+var _engine_high_player: AudioStreamPlayer
+var _exhaust_crackle_player: AudioStreamPlayer
+var _shift_cut_timer: float = 0.0
+var _limiter_timer: float = 0.0
+var _crackle_cooldown: float = 0.0
+
 var is_nos_active: bool = false
 var _nos_active_timer: float = 0.0
 var _nos_cooldown_timer: float = 0.0
@@ -135,6 +146,7 @@ func _ready() -> void:
 	_skid_cap = 240 if WebPerfUtils.is_web() else SKID_MAX_MARKS
 	_setup_tire_smoke()
 	_setup_car_horn()
+	_setup_engine_audio()
 	_setup_turbo_flutter()
 	_setup_nos_system()
 	JdmCarVisuals.apply_car_visuals(self)
@@ -380,7 +392,8 @@ func _physics_process(delta: float) -> void:
 		var target_omni_energy: float = 4.2 if is_braking else 0.8
 		brake_light_omni.light_energy = lerpf(brake_light_omni.light_energy, target_omni_energy, delta * 15.0)
 
-	# Turbo flutter / compressor surge audio on hard throttle lift-off
+	# Engine combustion RPM, gear shifts, limiter, overrun crackles, and turbo flutter audio
+	_update_engine_audio(delta)
 	_check_turbo_flutter(delta)
 	_prev_throttle_input = throttle_input
 
@@ -525,6 +538,10 @@ func _reset_car() -> void:
 	straight_driving_timer = 0.0
 	is_nos_active = false
 	_nos_active_timer = 0.0
+	current_gear = 1
+	engine_rpm = float(_engine_profile.get("idle_rpm", 950.0))
+	_shift_cut_timer = 0.0
+	_limiter_timer = 0.0
 	if exhaust_flame != null:
 		exhaust_flame.emitting = false
 	if exhaust_flash != null:
@@ -597,19 +614,162 @@ func _setup_turbo_flutter() -> void:
 	_turbo_spool_player = AudioStreamPlayer.new()
 	_turbo_spool_player.name = "TurboSpoolPlayer"
 	_turbo_spool_player.stream = _create_synthesized_turbo_spool_sound()
-	_turbo_spool_player.volume_db = -28.0
+	_turbo_spool_player.volume_db = -30.0
 	add_child(_turbo_spool_player)
+
+func _setup_engine_audio() -> void:
+	var style: String = JdmCarVisuals.resolve_car_style(self)
+	_engine_profile = JdmEngineAudio.get_engine_profile(style)
+	engine_rpm = float(_engine_profile.get("idle_rpm", 950.0))
+	current_gear = 1
+	var engine_bus: StringName = JdmEngineAudio.ensure_engine_audio_bus()
+	var streams: Dictionary = JdmEngineAudio.get_engine_streams(style)
+
+	var split_db: float = -4.5 if is_split_screen else 0.0
+
+	_engine_low_player = AudioStreamPlayer.new()
+	_engine_low_player.name = "EngineLowPlayer"
+	_engine_low_player.bus = engine_bus
+	_engine_low_player.stream = streams["low"]
+	_engine_low_player.pitch_scale = clampf(engine_rpm / float(_engine_profile["base_low_rpm"]), 0.34, 3.8)
+	_engine_low_player.volume_db = -14.0 + split_db
+	add_child(_engine_low_player)
+	_engine_low_player.play()
+
+	_engine_high_player = AudioStreamPlayer.new()
+	_engine_high_player.name = "EngineMidHighPlayer"
+	_engine_high_player.bus = engine_bus
+	_engine_high_player.stream = streams["high"]
+	_engine_high_player.pitch_scale = clampf(engine_rpm / float(_engine_profile["base_high_rpm"]), 0.25, 2.2)
+	_engine_high_player.volume_db = -42.0
+	add_child(_engine_high_player)
+	_engine_high_player.play()
+
+	_exhaust_crackle_player = AudioStreamPlayer.new()
+	_exhaust_crackle_player.name = "ExhaustCracklePlayer"
+	_exhaust_crackle_player.bus = engine_bus
+	_exhaust_crackle_player.stream = JdmEngineAudio.get_exhaust_crackle_stream()
+	_exhaust_crackle_player.volume_db = -12.0
+	add_child(_exhaust_crackle_player)
+
+func _update_engine_audio(delta: float) -> void:
+	if _engine_profile.is_empty():
+		return
+
+	if _shift_cut_timer > 0.0:
+		_shift_cut_timer = maxf(0.0, _shift_cut_timer - delta)
+	if _crackle_cooldown > 0.0:
+		_crackle_cooldown = maxf(0.0, _crackle_cooldown - delta)
+
+	var idle_rpm: float = float(_engine_profile["idle_rpm"])
+	var shift_rpm: float = float(_engine_profile["shift_rpm"])
+	var redline_rpm: float = float(_engine_profile["redline_rpm"])
+	var limiter_drop: float = float(_engine_profile["limiter_drop_rpm"])
+	var gear_fracs: Array = _engine_profile["gear_speed_fracs"]
+	var effective_cap: float = maxf(40.0, max_speed_kmh + (nos_speed_bonus_kmh if is_nos_active else 0.0))
+
+	# Map car speed onto current virtual gear band cleanly
+	var gear_top_kmh: float = float(gear_fracs[current_gear - 1]) * effective_cap
+	var prev_top_kmh: float = 0.0 if current_gear <= 1 else float(gear_fracs[current_gear - 2]) * effective_cap * 0.72
+	var speed_ratio: float = clampf((current_speed_kmh - prev_top_kmh) / maxf(10.0, gear_top_kmh - prev_top_kmh), 0.0, 1.08)
+
+	# Clutch-kick / wheelspin flare during drifting, handbrake holds, or standing revving
+	var slip_flare: float = clampf((_slip_speed / 12.0) * 1900.0, 0.0, 2100.0)
+	var free_rev: float = 0.0
+	if current_speed_kmh < 8.0 and throttle_input > 0.2:
+		free_rev = throttle_input * (redline_rpm * 0.62)
+	elif handbrake and throttle_input > 0.2:
+		free_rev = throttle_input * 1850.0
+	var load_flare: float = (slip_flare + free_rev) * clampf(throttle_input + (0.45 if is_drifting else 0.0), 0.0, 1.0)
+	var nos_rpm_push: float = 650.0 if is_nos_active else 0.0
+
+	var target_rpm: float = clampf(
+		lerpf(idle_rpm, shift_rpm * 0.96, speed_ratio) + load_flare + nos_rpm_push,
+		idle_rpm,
+		redline_rpm + 220.0
+	)
+
+	# Upshift with crisp brief ignition cut / RPM drop; downshift as road speed falls
+	if _shift_cut_timer <= 0.0:
+		if current_gear < gear_fracs.size() and current_speed_kmh >= gear_top_kmh * 0.94 and throttle_input > 0.2:
+			current_gear += 1
+			_shift_cut_timer = 0.14
+			engine_rpm = maxf(idle_rpm, engine_rpm - 1450.0)
+			if engine_rpm > redline_rpm * 0.60:
+				_trigger_exhaust_crackle(-11.0, false)
+		elif current_gear > 1 and current_speed_kmh < prev_top_kmh * 0.85:
+			current_gear -= 1
+			_shift_cut_timer = 0.08
+			engine_rpm = minf(redline_rpm - 300.0, engine_rpm + 650.0)
+
+	# Redline rev-limiter cut bounce when pinned at top of a gear or full wheelspin
+	var limiter_cut_active: bool = false
+	if target_rpm >= redline_rpm - 60.0 and throttle_input > 0.25:
+		_limiter_timer += delta
+		if fposmod(_limiter_timer, 0.075) < 0.036:
+			limiter_cut_active = true
+			target_rpm = redline_rpm - limiter_drop
+		if _crackle_cooldown <= 0.0 and randf() < 0.35:
+			_trigger_exhaust_crackle(-12.5, true)
+	else:
+		_limiter_timer = 0.0
+
+	# High-RPM throttle lift-off / drift overrun crackles
+	if (_prev_throttle_input > 0.55 and throttle_input <= 0.1 and engine_rpm > redline_rpm * 0.55) or (is_drifting and throttle_input < 0.2 and engine_rpm > redline_rpm * 0.60 and randf() < 0.05):
+		_trigger_exhaust_crackle(-10.5, true)
+
+	var rpm_rise_rate: float = 11.5 if throttle_input > 0.1 else 4.2
+	if _shift_cut_timer > 0.0:
+		rpm_rise_rate = 14.0
+		target_rpm = maxf(idle_rpm, target_rpm - 1100.0)
+	engine_rpm = lerpf(engine_rpm, target_rpm, clampf(delta * rpm_rise_rate, 0.0, 1.0))
+
+	# Dual-band RPM crossfade & pitch scaling routed through Engine overdrive bus
+	var norm_rpm: float = clampf((engine_rpm - idle_rpm) / maxf(1.0, redline_rpm - idle_rpm), 0.0, 1.0)
+	var base_low_rpm: float = float(_engine_profile["base_low_rpm"])
+	var base_high_rpm: float = float(_engine_profile["base_high_rpm"])
+	var throttle_presence: float = lerpf(0.70, 1.0, clampf(absf(throttle_input), 0.0, 1.0))
+	var cut_dip_db: float = -4.5 if (limiter_cut_active or _shift_cut_timer > 0.0) else 0.0
+	var split_db: float = -4.5 if is_split_screen else 0.0
+
+	if _engine_low_player != null:
+		_engine_low_player.pitch_scale = clampf(engine_rpm / base_low_rpm, 0.34, 3.8)
+		var low_gain: float = (1.0 - smoothstep(0.45, 0.96, norm_rpm) * 0.45) * throttle_presence
+		_engine_low_player.volume_db = clampf(linear_to_db(maxf(0.001, low_gain * 0.58)) + cut_dip_db + split_db, -42.0, -2.5)
+		if not _engine_low_player.playing:
+			_engine_low_player.play()
+
+	if _engine_high_player != null:
+		_engine_high_player.pitch_scale = clampf(engine_rpm / base_high_rpm, 0.25, 2.2)
+		var high_mix: float = smoothstep(0.18, 0.85, norm_rpm) * throttle_presence
+		_engine_high_player.volume_db = clampf(linear_to_db(maxf(0.001, high_mix * 0.65)) + cut_dip_db + split_db, -45.0, -2.0)
+		if not _engine_high_player.playing:
+			_engine_high_player.play()
+
+func _trigger_exhaust_crackle(base_vol_db: float = -11.0, flash_exhaust: bool = false) -> void:
+	if _exhaust_crackle_player == null or _crackle_cooldown > 0.0:
+		return
+	_crackle_cooldown = randf_range(0.38, 0.75)
+	_exhaust_crackle_player.pitch_scale = randf_range(0.84, 1.22)
+	_exhaust_crackle_player.volume_db = base_vol_db + (-4.0 if is_split_screen else 0.0)
+	_exhaust_crackle_player.play()
+	if flash_exhaust and exhaust_flash != null:
+		exhaust_flash.light_energy = maxf(exhaust_flash.light_energy, 2.4)
 
 func _check_turbo_flutter(delta: float) -> void:
 	if _turbo_flutter_cooldown > 0.0:
 		_turbo_flutter_cooldown = maxf(0.0, _turbo_flutter_cooldown - delta)
 
-	# Subtle audible turbo spool while accelerating when a turbo is installed
+	# Audible turbo spool tied to RPM + boost when equipped or factory-turbocharged
+	var has_turbo: bool = TurboUpgradeManager.turbo_stage > 0 or bool(_engine_profile.get("has_factory_turbo", false))
+	var redline: float = float(_engine_profile.get("redline_rpm", 8000.0))
+	var rpm_ratio: float = clampf((engine_rpm - 2200.0) / maxf(1.0, redline - 2200.0), 0.0, 1.0)
 	if _turbo_spool_player != null and _turbo_spool_player.stream != null:
-		if TurboUpgradeManager.turbo_stage > 0 and throttle_input > 0.35 and current_speed_kmh > 12.0:
-			var speed_ratio: float = clampf(current_speed_kmh / maxf(1.0, max_speed_kmh), 0.0, 1.0)
-			_turbo_spool_player.pitch_scale = lerpf(0.75, 1.35, speed_ratio)
-			_turbo_spool_player.volume_db = lerpf(-26.0, -15.0 + float(TurboUpgradeManager.turbo_stage) * 1.2, speed_ratio)
+		if has_turbo and throttle_input > 0.35 and rpm_ratio > 0.15 and _shift_cut_timer <= 0.0:
+			var stage_db: float = float(TurboUpgradeManager.turbo_stage) * 1.4 + float(_engine_profile.get("spool_gain_boost", 0.0))
+			var split_db: float = -4.5 if is_split_screen else 0.0
+			_turbo_spool_player.pitch_scale = lerpf(0.72, 1.42, rpm_ratio)
+			_turbo_spool_player.volume_db = clampf(lerpf(-29.0, -17.5 + stage_db, rpm_ratio) + split_db, -40.0, -10.0)
 			if not _turbo_spool_player.playing:
 				_turbo_spool_player.play()
 		elif _turbo_spool_player.playing:
@@ -626,10 +786,11 @@ func _check_turbo_flutter(delta: float) -> void:
 	if (_had_hard_throttle or _prev_throttle_input > 0.8) and throttle_input <= 0.02:
 		_had_hard_throttle = false
 		_hard_throttle_grace = 0.0
-		if TurboUpgradeManager.turbo_stage > 0 and _turbo_flutter_cooldown <= 0.0:
+		if has_turbo and _turbo_flutter_cooldown <= 0.0:
 			_turbo_flutter_cooldown = 0.35
-			var stage_pitch: float = (1.12 - float(TurboUpgradeManager.turbo_stage - 1) * 0.13) * randf_range(0.97, 1.03)
-			var vol: float = -3.0 + float(TurboUpgradeManager.turbo_stage) * 1.2
+			var eff_stage: int = maxi(1, TurboUpgradeManager.turbo_stage)
+			var stage_pitch: float = (1.12 - float(eff_stage - 1) * 0.13) * randf_range(0.97, 1.03)
+			var vol: float = -3.0 + float(eff_stage) * 1.2 + (-3.0 if is_split_screen else 0.0)
 			if is_split_screen and _turbo_flutter_2d != null:
 				_turbo_flutter_2d.pitch_scale = stage_pitch
 				_turbo_flutter_2d.volume_db = vol
@@ -672,24 +833,7 @@ func _create_synthesized_turbo_flutter_sound() -> AudioStreamWAV:
 	return wav
 
 func _create_synthesized_turbo_spool_sound() -> AudioStreamWAV:
-	var sample_rate: int = 22050
-	var duration: float = 0.25
-	var num_samples: int = int(sample_rate * duration)
-	var byte_array := PackedByteArray()
-	byte_array.resize(num_samples * 2)
-	for i in range(num_samples):
-		var t: float = float(i) / float(sample_rate)
-		var whistle: float = sin(t * 2600.0 * TAU) * 0.55 + sin(t * 5200.0 * TAU) * 0.20
-		var sample_val: int = int(clampf(whistle * 0.5, -1.0, 1.0) * 32767.0)
-		byte_array.encode_s16(i * 2, sample_val)
-	var wav := AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = sample_rate
-	wav.stereo = false
-	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	wav.loop_end = num_samples
-	wav.data = byte_array
-	return wav
+	return JdmEngineAudio.get_turbo_spool_stream()
 
 func _setup_nos_system() -> void:
 	_nos_audio_player = AudioStreamPlayer.new()
@@ -1036,6 +1180,8 @@ func _emit_hud_info() -> void:
 		"nos_cooldown_left": _nos_cooldown_timer,
 		"nos_cooldown_total": nos_cooldown,
 		"nos_ready": (not is_nos_active and _nos_cooldown_timer <= 0.0),
+		"engine_rpm": engine_rpm,
+		"gear": current_gear,
 		"player_id": player_id,
 		"is_split_screen": is_split_screen
 	}
