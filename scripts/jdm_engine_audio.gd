@@ -6,6 +6,7 @@ extends Object
 
 static var _wave_cache: Dictionary = {}
 static var _crackle_stream: AudioStreamWAV = null
+static var _limiter_pop_stream: AudioStreamWAV = null
 static var _spool_stream: AudioStreamWAV = null
 
 static func ensure_engine_audio_bus() -> StringName:
@@ -40,11 +41,11 @@ static func get_engine_profile(style: String) -> Dictionary:
 				"idle_rpm": 900.0,
 				"shift_rpm": 7050.0,
 				"redline_rpm": 7600.0,
-				"limiter_drop_rpm": 380.0,
+				"limiter_drop_rpm": 520.0,
 				"base_low_rpm": 2000.0,
 				"base_high_rpm": 4600.0,
 				"has_factory_turbo": true,
-				"gear_speed_fracs": [0.27, 0.46, 0.66, 0.85, 1.02],
+				"gear_speed_fracs": [0.27, 0.46, 0.66, 0.85, 0.97],
 				"low_weights": [0.44, 1.00, 0.38, 0.76, 0.24, 0.34, 0.14], # 0.5x, 1x, 1.5x, 2x, 2.5x, 3x, 4x
 				"high_weights": [0.22, 0.85, 0.52, 0.92, 0.48, 0.62, 0.32],
 				"drive": 2.6,
@@ -61,11 +62,11 @@ static func get_engine_profile(style: String) -> Dictionary:
 				"idle_rpm": 850.0,
 				"shift_rpm": 7450.0,
 				"redline_rpm": 8000.0,
-				"limiter_drop_rpm": 380.0,
+				"limiter_drop_rpm": 500.0,
 				"base_low_rpm": 2000.0,
 				"base_high_rpm": 4800.0,
 				"has_factory_turbo": true,
-				"gear_speed_fracs": [0.29, 0.49, 0.69, 0.87, 1.02],
+				"gear_speed_fracs": [0.29, 0.49, 0.69, 0.87, 0.97],
 				"low_weights": [0.36, 1.00, 0.46, 0.64, 0.22, 0.38, 0.16],
 				"high_weights": [0.18, 0.72, 0.68, 0.88, 0.42, 0.76, 0.38],
 				"drive": 2.1,
@@ -82,11 +83,11 @@ static func get_engine_profile(style: String) -> Dictionary:
 				"idle_rpm": 950.0,
 				"shift_rpm": 7850.0,
 				"redline_rpm": 8400.0,
-				"limiter_drop_rpm": 430.0,
+				"limiter_drop_rpm": 560.0,
 				"base_low_rpm": 2200.0,
 				"base_high_rpm": 5400.0,
 				"has_factory_turbo": false,
-				"gear_speed_fracs": [0.26, 0.45, 0.64, 0.84, 1.02],
+				"gear_speed_fracs": [0.26, 0.45, 0.64, 0.84, 0.97],
 				"low_weights": [0.30, 0.92, 0.44, 0.84, 0.34, 0.48, 0.20],
 				"high_weights": [0.14, 0.68, 0.64, 0.96, 0.66, 0.86, 0.56],
 				"drive": 2.45,
@@ -284,4 +285,31 @@ static func get_turbo_spool_stream() -> AudioStreamWAV:
 	wav.loop_end = num_samples
 	wav.data = byte_array
 	_spool_stream = wav
+	return wav
+
+static func get_limiter_pop_stream() -> AudioStreamWAV:
+	if _limiter_pop_stream != null:
+		return _limiter_pop_stream
+	var sample_rate: int = 22050
+	var duration: float = 0.085
+	var num_samples: int = int(sample_rate * duration)
+	var byte_array := PackedByteArray()
+	byte_array.resize(num_samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9860
+	var lp: float = 0.0
+	for i in range(num_samples):
+		var t: float = float(i) / float(sample_rate)
+		var env: float = minf(t / 0.002, 1.0) * exp(-t * 52.0)
+		var n: float = rng.randf_range(-1.0, 1.0)
+		lp = lp * 0.45 + n * 0.55
+		var pulse: float = sin(t * lerpf(280.0, 82.0, minf(t * 18.0, 1.0)) * TAU)
+		var s: float = tanh((lp * 0.72 + pulse * 0.65) * 2.2) * env * 0.78
+		byte_array.encode_s16(i * 2, int(clampf(s, -1.0, 1.0) * 32767.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.data = byte_array
+	_limiter_pop_stream = wav
 	return wav

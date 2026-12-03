@@ -17,6 +17,11 @@ signal high_angle_drift_started()
 @export var arcade_boost_accel: float = 20.0
 @export var max_speed_kmh: float = 100.0
 
+# 90s JDM Race ECU Rev Limiter settings
+@export var rev_limiter_hz: float = 18.0 ## 16-20 Hz race-ECU ignition cut rate
+@export var limiter_duty_cut: float = 0.50 ## Fraction of each cycle with spark cut (~28ms cut at 18 Hz)
+@export var limiter_speed_ratio: float = 0.975 ## Top-speed ratio that engages limiter on throttle
+
 # NOS Boost settings
 @export var nos_duration: float = 2.5
 @export var nos_cooldown: float = 20.0
@@ -97,12 +102,18 @@ var _turbo_flutter_cooldown: float = 0.0
 
 var engine_rpm: float = 950.0
 var current_gear: int = 1
+var is_rev_limiting: bool = false
 var _engine_profile: Dictionary = {}
 var _engine_low_player: AudioStreamPlayer
 var _engine_high_player: AudioStreamPlayer
 var _exhaust_crackle_player: AudioStreamPlayer
+var _limiter_pop_player: AudioStreamPlayer
 var _shift_cut_timer: float = 0.0
 var _limiter_timer: float = 0.0
+var _limiter_spark_cut: bool = false
+var _prev_limiter_spark_cut: bool = false
+var _limiter_pop_cooldown: float = 0.0
+var _limiter_flame_timer: float = 0.0
 var _crackle_cooldown: float = 0.0
 
 var is_nos_active: bool = false
@@ -291,13 +302,15 @@ func _physics_process(delta: float) -> void:
 
 	current_speed_kmh = clampf(horiz_speed * 3.6, 0.0, effective_max_speed_kmh)
 
+	_update_rev_limiter(delta, effective_max_speed_kmh)
+
 	# Speed-sensitive steering with deeper high-speed catch angle
 	var speed_factor: float = clampf(1.0 - (current_speed_kmh / 240.0), 0.65, 1.0)
 	var target_steer: float = steer_input * max_steer_angle * speed_factor
 	steering = move_toward(steering, target_steer, steer_speed * delta)
 
-	# Cut engine force cleanly at effective_max_speed_kmh
-	if throttle_input > 0.0 and current_speed_kmh >= effective_max_speed_kmh:
+	# Cut engine power on ECU ignition cut or when pinned at top speed
+	if _limiter_spark_cut or (throttle_input > 0.0 and current_speed_kmh >= effective_max_speed_kmh):
 		engine_force = 0.0
 	else:
 		engine_force = throttle_input * max_engine_force
@@ -310,10 +323,10 @@ func _physics_process(delta: float) -> void:
 	else:
 		brake = 0.0
 
-	if abs(throttle_input) > 0.05 and current_speed_kmh < effective_max_speed_kmh:
+	if not _limiter_spark_cut and abs(throttle_input) > 0.05 and current_speed_kmh < effective_max_speed_kmh:
 		apply_central_force(forward_dir * throttle_input * mass * arcade_boost_accel)
 
-	if is_nos_active and current_speed_kmh < effective_max_speed_kmh:
+	if not _limiter_spark_cut and is_nos_active and current_speed_kmh < effective_max_speed_kmh:
 		apply_central_force(forward_dir * mass * nos_accel_boost)
 
 	# Calculate drift angle and lateral slide speed
@@ -540,8 +553,13 @@ func _reset_car() -> void:
 	_nos_active_timer = 0.0
 	current_gear = 1
 	engine_rpm = float(_engine_profile.get("idle_rpm", 950.0))
+	is_rev_limiting = false
 	_shift_cut_timer = 0.0
 	_limiter_timer = 0.0
+	_limiter_spark_cut = false
+	_prev_limiter_spark_cut = false
+	_limiter_pop_cooldown = 0.0
+	_limiter_flame_timer = 0.0
 	if exhaust_flame != null:
 		exhaust_flame.emitting = false
 	if exhaust_flash != null:
@@ -649,8 +667,57 @@ func _setup_engine_audio() -> void:
 	_exhaust_crackle_player.name = "ExhaustCracklePlayer"
 	_exhaust_crackle_player.bus = engine_bus
 	_exhaust_crackle_player.stream = JdmEngineAudio.get_exhaust_crackle_stream()
-	_exhaust_crackle_player.volume_db = -12.0
+	_exhaust_crackle_player.volume_db = -12.0 + split_db
 	add_child(_exhaust_crackle_player)
+
+	_limiter_pop_player = AudioStreamPlayer.new()
+	_limiter_pop_player.name = "LimiterPopPlayer"
+	_limiter_pop_player.bus = engine_bus
+	_limiter_pop_player.stream = JdmEngineAudio.get_limiter_pop_stream()
+	_limiter_pop_player.volume_db = -10.5 + split_db
+	add_child(_limiter_pop_player)
+
+func _update_rev_limiter(delta: float, effective_cap_kmh: float) -> void:
+	if _limiter_pop_cooldown > 0.0:
+		_limiter_pop_cooldown = maxf(0.0, _limiter_pop_cooldown - delta)
+	if _limiter_flame_timer > 0.0:
+		_limiter_flame_timer = maxf(0.0, _limiter_flame_timer - delta)
+		if _limiter_flame_timer <= 0.0 and exhaust_flame != null and not is_nos_active:
+			exhaust_flame.emitting = false
+
+	var redline_rpm: float = float(_engine_profile.get("redline_rpm", 8000.0))
+	var at_speed_cap: bool = current_speed_kmh >= effective_cap_kmh * limiter_speed_ratio
+	var at_redline_rpm: bool = engine_rpm >= redline_rpm - 60.0
+
+	if throttle_input > 0.25 and _shift_cut_timer <= 0.0 and (at_speed_cap or at_redline_rpm):
+		is_rev_limiting = true
+		_limiter_timer += delta
+		var period: float = 1.0 / clampf(rev_limiter_hz, 8.0, 25.0)
+		var cut_window: float = period * clampf(limiter_duty_cut, 0.25, 0.75)
+		_prev_limiter_spark_cut = _limiter_spark_cut
+		_limiter_spark_cut = fposmod(_limiter_timer, period) < cut_window
+
+		# Fire tight exhaust bang + brief flame flicker when spark re-engages
+		if _prev_limiter_spark_cut and not _limiter_spark_cut:
+			_trigger_limiter_pop()
+	else:
+		is_rev_limiting = false
+		_limiter_timer = 0.0
+		_prev_limiter_spark_cut = false
+		_limiter_spark_cut = false
+
+func _trigger_limiter_pop() -> void:
+	if _limiter_pop_player != null and _limiter_pop_cooldown <= 0.0:
+		_limiter_pop_cooldown = 0.045
+		_limiter_pop_player.pitch_scale = randf_range(0.88, 1.18)
+		_limiter_pop_player.volume_db = -10.0 + (-4.5 if is_split_screen else 0.0)
+		_limiter_pop_player.play()
+	if exhaust_flash != null:
+		exhaust_flash.light_energy = maxf(exhaust_flash.light_energy, 3.2)
+	if exhaust_flame != null and not is_nos_active:
+		exhaust_flame.restart()
+		exhaust_flame.emitting = true
+		_limiter_flame_timer = 0.065
 
 func _update_engine_audio(delta: float) -> void:
 	if _engine_profile.is_empty():
@@ -702,23 +769,20 @@ func _update_engine_audio(delta: float) -> void:
 			_shift_cut_timer = 0.08
 			engine_rpm = minf(redline_rpm - 300.0, engine_rpm + 650.0)
 
-	# Redline rev-limiter cut bounce when pinned at top of a gear or full wheelspin
-	var limiter_cut_active: bool = false
-	if target_rpm >= redline_rpm - 60.0 and throttle_input > 0.25:
-		_limiter_timer += delta
-		if fposmod(_limiter_timer, 0.075) < 0.036:
-			limiter_cut_active = true
+	# Rev limiter cut bounce synced directly to _update_rev_limiter() at 18 Hz
+	var rpm_rise_rate: float = 11.5 if throttle_input > 0.1 else 4.2
+	if is_rev_limiting:
+		if _limiter_spark_cut:
 			target_rpm = redline_rpm - limiter_drop
-		if _crackle_cooldown <= 0.0 and randf() < 0.35:
-			_trigger_exhaust_crackle(-12.5, true)
-	else:
-		_limiter_timer = 0.0
+			rpm_rise_rate = 38.0
+		else:
+			target_rpm = redline_rpm
+			rpm_rise_rate = 44.0
 
 	# High-RPM throttle lift-off / drift overrun crackles
 	if (_prev_throttle_input > 0.55 and throttle_input <= 0.1 and engine_rpm > redline_rpm * 0.55) or (is_drifting and throttle_input < 0.2 and engine_rpm > redline_rpm * 0.60 and randf() < 0.05):
 		_trigger_exhaust_crackle(-10.5, true)
 
-	var rpm_rise_rate: float = 11.5 if throttle_input > 0.1 else 4.2
 	if _shift_cut_timer > 0.0:
 		rpm_rise_rate = 14.0
 		target_rpm = maxf(idle_rpm, target_rpm - 1100.0)
@@ -729,7 +793,11 @@ func _update_engine_audio(delta: float) -> void:
 	var base_low_rpm: float = float(_engine_profile["base_low_rpm"])
 	var base_high_rpm: float = float(_engine_profile["base_high_rpm"])
 	var throttle_presence: float = lerpf(0.70, 1.0, clampf(absf(throttle_input), 0.0, 1.0))
-	var cut_dip_db: float = -4.5 if (limiter_cut_active or _shift_cut_timer > 0.0) else 0.0
+	var cut_dip_db: float = 0.0
+	if is_rev_limiting and _limiter_spark_cut:
+		cut_dip_db = -16.0
+	elif _shift_cut_timer > 0.0:
+		cut_dip_db = -8.5
 	var split_db: float = -4.5 if is_split_screen else 0.0
 
 	if _engine_low_player != null:
@@ -1182,6 +1250,7 @@ func _emit_hud_info() -> void:
 		"nos_ready": (not is_nos_active and _nos_cooldown_timer <= 0.0),
 		"engine_rpm": engine_rpm,
 		"gear": current_gear,
+		"is_rev_limiting": is_rev_limiting,
 		"player_id": player_id,
 		"is_split_screen": is_split_screen
 	}
