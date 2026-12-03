@@ -2,6 +2,7 @@ class_name MainMenu
 extends Node3D
 
 const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+const JdmCarVisuals = preload("res://scripts/jdm_car_visuals.gd")
 
 @export var target_scene_path: String = "res://scenes/test_arena.tscn"
 
@@ -442,17 +443,17 @@ func _select_car(car_idx: int) -> void:
 			selected_car_path = "res://scenes/drift_car.tscn"
 			selected_car_name = "PANDA AE86 TRUENO"
 			_update_car_selection_badges(0)
-			_update_showcase_car_color(Color(0.82, 0.84, 0.86))
+			_update_showcase_car_style("ae86")
 		1:
 			selected_car_path = "res://scenes/car_rx7_fd.tscn"
 			selected_car_name = "ROTARY RX-7 FD"
 			_update_car_selection_badges(1)
-			_update_showcase_car_color(Color(0.08, 0.16, 0.38))
+			_update_showcase_car_style("rx7")
 		2:
 			selected_car_path = "res://scenes/car_silvia_s15.tscn"
-			selected_car_name = "SILVIA S15 SPEC-R"
+			selected_car_name = "SILVIA S13 COUPE"
 			_update_car_selection_badges(2)
-			_update_showcase_car_color(Color(0.82, 0.12, 0.16))
+			_update_showcase_car_style("s13")
 
 func _update_car_selection_badges(active_idx: int) -> void:
 	if car_ae86_badge != null:
@@ -462,17 +463,11 @@ func _update_car_selection_badges(active_idx: int) -> void:
 	if car_s15_badge != null:
 		car_s15_badge.text = "[SELECTED]" if active_idx == 2 else ""
 
-func _update_showcase_car_color(col: Color) -> void:
+func _update_showcase_car_style(style: String) -> void:
 	if showcase_car == null:
 		return
-	var meshes = showcase_car.find_children("*", "MeshInstance3D", true, false)
-	for m in meshes:
-		if m is MeshInstance3D and m.mesh != null and m.mesh.material is ShaderMaterial:
-			var mat := m.mesh.material as ShaderMaterial
-			var cur_col = mat.get_shader_parameter("albedo_color")
-			# Only update panels with primary body paint (exclude dark black trim/aero)
-			if cur_col != null and cur_col.v > 0.4:
-				mat.set_shader_parameter("albedo_color", col)
+	JdmCarVisuals.apply_car_visuals(showcase_car, style)
+	WebPerfUtils.optimize_lights_for_web(showcase_car)
 
 func _process(delta: float) -> void:
 	if not _is_transitioning:

@@ -19,7 +19,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_tree().paused = false
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
-	elif Input.is_key_pressed(KEY_R) or (Input.is_key_pressed(KEY_ENTER) and not Engine.get_meta("is_split_screen", false)):
+	elif Input.is_key_pressed(KEY_R) or (Input.is_key_pressed(KEY_ENTER) and not Engine.get_meta("is_split_screen", false) and get_tree().root.find_child("Player2Car", true, false) == null):
 		get_tree().reload_current_scene()
 
 func _configure_environment() -> void:

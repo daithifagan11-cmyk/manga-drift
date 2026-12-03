@@ -11,6 +11,9 @@ class_name DriftHUD
 
 var player_badge_label: Label
 var cash_label: Label
+var nos_status_label: Label
+var nos_bar: ProgressBar
+@onready var controls_hint_label: Label = get_node_or_null("BottomRightPanel/VBox/ControlsHint") as Label
 
 # Gameplay & Timer settings
 var time_left: float = 120.0
@@ -74,6 +77,7 @@ func _ready() -> void:
 		notification_banner.modulate.a = 0.0
 
 	_setup_cash_display()
+	_setup_nos_display()
 	if not CoinManager.money_changed.is_connected(_on_money_changed):
 		CoinManager.money_changed.connect(_on_money_changed)
 
@@ -101,6 +105,41 @@ func _setup_cash_display() -> void:
 func _on_money_changed(new_amount: int) -> void:
 	if cash_label != null:
 		cash_label.text = "CASH: $%d" % new_amount
+
+func _setup_nos_display() -> void:
+	var br_vbox := get_node_or_null("BottomRightPanel/VBox") as VBoxContainer
+	if br_vbox == null:
+		return
+	var is_p2: bool = is_split_screen and car != null and car.player_id == 2
+	var nos_key: String = "ENTER" if is_p2 else "F"
+	if nos_status_label == null:
+		nos_status_label = Label.new()
+		nos_status_label.name = "NosStatusLabel"
+		nos_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		nos_status_label.add_theme_font_size_override("font_size", 18 if not is_split_screen else 15)
+		nos_status_label.add_theme_color_override("font_color", Color(0.22, 0.85, 1.0))
+		nos_status_label.add_theme_color_override("font_outline_color", Color.BLACK)
+		nos_status_label.add_theme_constant_override("outline_size", 8)
+		nos_status_label.text = "NOS READY [%s]" % nos_key
+		br_vbox.add_child(nos_status_label)
+		br_vbox.move_child(nos_status_label, 0)
+	if nos_bar == null:
+		nos_bar = ProgressBar.new()
+		nos_bar.name = "NosCooldownBar"
+		nos_bar.custom_minimum_size = Vector2(210 if not is_split_screen else 160, 10)
+		nos_bar.max_value = 100.0
+		nos_bar.value = 100.0
+		nos_bar.show_percentage = false
+		nos_bar.size_flags_horizontal = Control.SIZE_SHRINK_END
+		br_vbox.add_child(nos_bar)
+		br_vbox.move_child(nos_bar, 1)
+	if controls_hint_label != null:
+		if is_p2:
+			controls_hint_label.text = "Arrows: Drive | Shift: Handbrake | Enter: NOS | 1: Horn"
+		elif is_split_screen:
+			controls_hint_label.text = "W/S/A/D: Drive | Space: Handbrake | F: NOS | G: Horn"
+		else:
+			controls_hint_label.text = "W/S: Drive | A/D: Steer | Space: Handbrake | F: NOS | R: Reset"
 
 func _process(delta: float) -> void:
 	if time_up_triggered:
@@ -330,10 +369,30 @@ func _on_drift_updated(info: Dictionary) -> void:
 	# 7. 120-second Stage Countdown Timer
 	_update_timer_display()
 			
-	# 8. Speedometer
+	# 8. Speedometer & NOS Status
 	if speedometer_label != null:
 		var display_spd: int = clampi(int(round(speed)), 0, 150)
 		speedometer_label.text = "%d KM/H" % display_spd
+
+	if nos_status_label != null and nos_bar != null:
+		var nos_key: String = "ENTER" if (is_split_screen and int(info.get("player_id", 1)) == 2) else "F"
+		var nos_active: bool = bool(info.get("nos_active", false))
+		var nos_left: float = float(info.get("nos_time_left", 0.0))
+		var nos_dur: float = maxf(0.1, float(info.get("nos_duration", 2.5)))
+		var cd_left: float = float(info.get("nos_cooldown_left", 0.0))
+		var cd_total: float = maxf(0.1, float(info.get("nos_cooldown_total", 20.0)))
+		if nos_active:
+			nos_status_label.text = "NOS BOOSTING! %.1fs" % nos_left
+			nos_status_label.add_theme_color_override("font_color", Color(1.0, 0.55, 0.12))
+			nos_bar.value = (nos_left / nos_dur) * 100.0
+		elif cd_left > 0.0:
+			nos_status_label.text = "NOS COOLDOWN: %ds" % int(ceil(cd_left))
+			nos_status_label.add_theme_color_override("font_color", Color(0.75, 0.78, 0.84))
+			nos_bar.value = clampf((1.0 - cd_left / cd_total) * 100.0, 0.0, 100.0)
+		else:
+			nos_status_label.text = "NOS READY [%s]" % nos_key
+			nos_status_label.add_theme_color_override("font_color", Color(0.22, 0.85, 1.0))
+			nos_bar.value = 100.0
 		
 	# 9. Speed lines: visible around screen edges when speed exceeds 65 KM/H or during active drifts
 	var speed_factor = clampf((speed - 65.0) / 35.0, 0.0, 1.0) if speed > 65.0 else 0.0

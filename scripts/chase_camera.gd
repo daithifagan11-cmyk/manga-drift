@@ -141,8 +141,10 @@ func _physics_process(delta: float) -> void:
 	if camera != null:
 		camera.h_offset = shake_h
 		camera.v_offset = shake_v
+		var nos_v = target_vehicle.get("is_nos_active")
+		var nos_fov_kick: float = 9.0 if (nos_v != null and bool(nos_v)) else 0.0
 		var speed_ratio = clampf(horizontal_speed / max_fov_speed, 0.0, 1.0)
-		var target_fov = lerp(base_fov, max_fov, speed_ratio) + _drift_zoom_offset
+		var target_fov = lerp(base_fov, max_fov, speed_ratio) + _drift_zoom_offset + nos_fov_kick
 		camera.fov = lerp(camera.fov, target_fov, delta * fov_lerp_speed)
 
 	# Decay trauma

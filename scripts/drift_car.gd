@@ -2,6 +2,7 @@ class_name DriftCar
 extends VehicleBody3D
 
 const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+const JdmCarVisuals = preload("res://scripts/jdm_car_visuals.gd")
 
 signal drift_updated(info: Dictionary)
 signal combo_increased(new_multiplier: int)
@@ -10,14 +11,21 @@ signal drift_banked(amount: float)
 signal high_angle_drift_started()
 
 @export var max_engine_force: float = 3400.0
-@export var max_steer_angle: float = 0.58
-@export var steer_speed: float = 5.5
+@export var max_steer_angle: float = 0.68
+@export var steer_speed: float = 5.8
 @export var arcade_boost_accel: float = 20.0
 @export var max_speed_kmh: float = 100.0
+
+# NOS Boost settings
+@export var nos_duration: float = 2.5
+@export var nos_cooldown: float = 20.0
+@export var nos_speed_bonus_kmh: float = 28.0
+@export var nos_accel_boost: float = 26.0
 
 # Player Input & Split-Screen configuration
 @export var player_id: int = 1 ## 1 = Player 1 (WASD / Gamepad 0), 2 = Player 2 (Arrows / Shift / Gamepad 1), 0 = Solo / Any
 @export var is_split_screen: bool = false
+@export var car_style: String = "" ## "ae86", "rx7", or "s13" (auto-detected from scene path if empty)
 
 # Tuck factor to pull protruding rims flush inside the fenders
 @export var wheel_track_half_width: float = 0.82
@@ -73,13 +81,24 @@ var handbrake: bool = false
 @onready var neon_underglow: OmniLight3D = get_node_or_null("NeonUnderglow")
 @onready var brake_light_omni: OmniLight3D = get_node_or_null("BrakeLight")
 @onready var taillight_mesh: MeshInstance3D = get_node_or_null("CarModel/TaillightRed")
+@onready var exhaust_flame: GPUParticles3D = get_node_or_null("ExhaustFlame")
+@onready var exhaust_flash: OmniLight3D = get_node_or_null("ExhaustFlash")
 
 var _taillight_mat: StandardMaterial3D
 var _prev_throttle_input: float = 0.0
 var _slip_speed: float = 0.0
 var turbo_flutter_player: AudioStreamPlayer3D
+var _turbo_flutter_2d: AudioStreamPlayer
+var _turbo_spool_player: AudioStreamPlayer
 var _had_hard_throttle: bool = false
+var _hard_throttle_grace: float = 0.0
 var _turbo_flutter_cooldown: float = 0.0
+
+var is_nos_active: bool = false
+var _nos_active_timer: float = 0.0
+var _nos_cooldown_timer: float = 0.0
+var _nos_audio_player: AudioStreamPlayer
+var _horn_audio_2d: AudioStreamPlayer
 
 const SKID_MAX_MARKS: int = 800
 var _skid_cap: int = SKID_MAX_MARKS
@@ -117,6 +136,8 @@ func _ready() -> void:
 	_setup_tire_smoke()
 	_setup_car_horn()
 	_setup_turbo_flutter()
+	_setup_nos_system()
+	JdmCarVisuals.apply_car_visuals(self)
 	_setup_visual_lighting()
 	_setup_enhanced_car_visuals()
 	WebPerfUtils.optimize_lights_for_web(self)
@@ -155,10 +176,10 @@ func _ready() -> void:
 			if child.position.z < 0.0:
 				child.use_as_steering = true
 				child.use_as_traction = true
-				child.wheel_friction_slip = 2.45 # Grippy front tires for sharp turn-in
+				child.wheel_friction_slip = 2.20 # Forgiving front grip for smooth drift transitions
 			else:
 				child.use_as_traction = true
-				child.wheel_friction_slip = 1.60 # Looser rear tires for natural oversteer
+				child.wheel_friction_slip = 1.52 # Progressive rear breakaway
 
 func _physics_process(delta: float) -> void:
 	_check_horn_input(delta)
@@ -207,8 +228,8 @@ func _physics_process(delta: float) -> void:
 
 		handbrake = (
 			Input.is_key_pressed(KEY_SHIFT) or 
+			Input.is_action_pressed("handbrake_p2") or 
 			Input.is_key_pressed(KEY_KP_0) or 
-			Input.is_key_pressed(KEY_ENTER) or 
 			Input.is_joy_button_pressed(1, JOY_BUTTON_X) or 
 			Input.is_joy_button_pressed(1, JOY_BUTTON_RIGHT_SHOULDER)
 		)
@@ -243,8 +264,10 @@ func _physics_process(delta: float) -> void:
 	right_dir.y = 0.0
 	right_dir = right_dir.normalized()
 
-	# Clamp horizontal velocity so current_speed_kmh never exceeds max_speed_kmh
-	var max_speed_mps: float = max_speed_kmh / 3.6
+	_check_nos_input(delta)
+
+	var effective_max_speed_kmh: float = max_speed_kmh + (nos_speed_bonus_kmh if is_nos_active else 0.0)
+	var max_speed_mps: float = effective_max_speed_kmh / 3.6
 	var horiz_vel: Vector3 = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
 	var horiz_speed: float = horiz_vel.length()
 	if horiz_speed > max_speed_mps:
@@ -254,15 +277,15 @@ func _physics_process(delta: float) -> void:
 		horiz_vel = clamped_horiz
 		horiz_speed = max_speed_mps
 
-	current_speed_kmh = clampf(horiz_speed * 3.6, 0.0, max_speed_kmh)
+	current_speed_kmh = clampf(horiz_speed * 3.6, 0.0, effective_max_speed_kmh)
 
-	# Speed-sensitive steering so high speeds stay stable
-	var speed_factor: float = clamp(1.0 - (current_speed_kmh / 210.0), 0.55, 1.0)
+	# Speed-sensitive steering with deeper high-speed catch angle
+	var speed_factor: float = clampf(1.0 - (current_speed_kmh / 240.0), 0.65, 1.0)
 	var target_steer: float = steer_input * max_steer_angle * speed_factor
 	steering = move_toward(steering, target_steer, steer_speed * delta)
 
-	# Cut engine force cleanly at max_speed_kmh
-	if throttle_input > 0.0 and current_speed_kmh >= max_speed_kmh:
+	# Cut engine force cleanly at effective_max_speed_kmh
+	if throttle_input > 0.0 and current_speed_kmh >= effective_max_speed_kmh:
 		engine_force = 0.0
 	else:
 		engine_force = throttle_input * max_engine_force
@@ -275,8 +298,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		brake = 0.0
 
-	if abs(throttle_input) > 0.05 and current_speed_kmh < max_speed_kmh:
+	if abs(throttle_input) > 0.05 and current_speed_kmh < effective_max_speed_kmh:
 		apply_central_force(forward_dir * throttle_input * mass * arcade_boost_accel)
+
+	if is_nos_active and current_speed_kmh < effective_max_speed_kmh:
+		apply_central_force(forward_dir * mass * nos_accel_boost)
 
 	# Calculate drift angle and lateral slide speed
 	horiz_vel = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
@@ -292,29 +318,30 @@ func _physics_process(delta: float) -> void:
 		drift_side = 0.0
 
 	var turning_at_speed: bool = abs(steer_input) > 0.2 and current_speed_kmh > 18.0
-	var target_rear_slip: float = 1.60
+	var target_rear_slip: float = 1.52
 	
 	if handbrake:
-		target_rear_slip = 0.92
+		target_rear_slip = 0.80
 	elif turning_at_speed or drift_angle_deg > 10.0:
-		target_rear_slip = 1.12
+		target_rear_slip = 1.00
 
 	for child in get_children():
 		if child is VehicleWheel3D and child.position.z >= 0.0:
-			child.wheel_friction_slip = move_toward(child.wheel_friction_slip, target_rear_slip, 4.5 * delta)
+			var slip_rate: float = 3.8 if target_rear_slip < child.wheel_friction_slip else 2.6
+			child.wheel_friction_slip = move_toward(child.wheel_friction_slip, target_rear_slip, slip_rate * delta)
 
-	# Controlled Yaw Assist & stronger mid-drift speed maintenance
+	# Controlled Yaw Assist & fluid lateral grip for forgiving slides
 	if current_speed_kmh > 18.0:
 		if handbrake:
-			apply_torque(Vector3(0.0, steer_input * mass * 4.6, 0.0))
-		elif abs(steer_input) > 0.15 and drift_angle_deg < 44.0:
-			apply_torque(Vector3(0.0, steer_input * mass * 3.2, 0.0))
+			apply_torque(Vector3(0.0, steer_input * mass * 3.8, 0.0))
+		elif abs(steer_input) > 0.15 and drift_angle_deg < 54.0:
+			apply_torque(Vector3(0.0, steer_input * mass * 2.65, 0.0))
 		
 		if drift_angle_deg > 10.0:
-			if throttle_input > 0.1 and current_speed_kmh < max_speed_kmh * 0.95:
+			if throttle_input > 0.1 and current_speed_kmh < effective_max_speed_kmh * 0.95:
 				var slide_forward: Vector3 = (forward_dir * 0.65 + horiz_vel.normalized() * 0.35).normalized()
 				apply_central_force(slide_forward * mass * 7.5)
-			apply_central_force(-right_dir * sideways_speed * mass * 1.55)
+			apply_central_force(-right_dir * sideways_speed * mass * 1.12)
 
 	is_drifting = current_speed_kmh > 18.0 and drift_angle_deg > 10.0
 	is_high_angle = is_drifting and (drift_angle_deg >= 25.0)
@@ -357,7 +384,7 @@ func _physics_process(delta: float) -> void:
 	_check_turbo_flutter(delta)
 	_prev_throttle_input = throttle_input
 
-	# Ensure horizontal speed remains strictly capped at max_speed_kmh
+	# Ensure horizontal speed remains strictly capped at effective_max_speed_kmh
 	var final_horiz: Vector3 = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
 	var final_speed: float = final_horiz.length()
 	if final_speed > max_speed_mps:
@@ -365,7 +392,10 @@ func _physics_process(delta: float) -> void:
 		linear_velocity.x = clamped_final.x
 		linear_velocity.z = clamped_final.z
 		final_speed = max_speed_mps
-	current_speed_kmh = clampf(final_speed * 3.6, 0.0, max_speed_kmh)
+	current_speed_kmh = clampf(final_speed * 3.6, 0.0, effective_max_speed_kmh)
+
+	if exhaust_flash != null and not is_nos_active and exhaust_flash.light_energy > 0.01:
+		exhaust_flash.light_energy = lerpf(exhaust_flash.light_energy, 0.0, delta * 12.0)
 
 	_update_stage_timer(delta)
 	_update_scoring(delta)
@@ -493,6 +523,12 @@ func _reset_car() -> void:
 	unbanked_score = 0.0
 	combo_multiplier = 1
 	straight_driving_timer = 0.0
+	is_nos_active = false
+	_nos_active_timer = 0.0
+	if exhaust_flame != null:
+		exhaust_flame.emitting = false
+	if exhaust_flash != null:
+		exhaust_flash.light_energy = 0.0
 	if smoke_left != null:
 		smoke_left.emitting = false
 	if smoke_right != null:
@@ -552,24 +588,56 @@ func _setup_turbo_flutter() -> void:
 	add_child(turbo_flutter_player)
 
 	turbo_flutter_player.stream = stream if stream != null else _create_synthesized_turbo_flutter_sound()
+	if is_split_screen:
+		_turbo_flutter_2d = AudioStreamPlayer.new()
+		_turbo_flutter_2d.name = "TurboFlutterPlayer2D"
+		_turbo_flutter_2d.stream = turbo_flutter_player.stream
+		add_child(_turbo_flutter_2d)
+
+	_turbo_spool_player = AudioStreamPlayer.new()
+	_turbo_spool_player.name = "TurboSpoolPlayer"
+	_turbo_spool_player.stream = _create_synthesized_turbo_spool_sound()
+	_turbo_spool_player.volume_db = -28.0
+	add_child(_turbo_spool_player)
 
 func _check_turbo_flutter(delta: float) -> void:
 	if _turbo_flutter_cooldown > 0.0:
 		_turbo_flutter_cooldown = maxf(0.0, _turbo_flutter_cooldown - delta)
 
+	# Subtle audible turbo spool while accelerating when a turbo is installed
+	if _turbo_spool_player != null and _turbo_spool_player.stream != null:
+		if TurboUpgradeManager.turbo_stage > 0 and throttle_input > 0.35 and current_speed_kmh > 12.0:
+			var speed_ratio: float = clampf(current_speed_kmh / maxf(1.0, max_speed_kmh), 0.0, 1.0)
+			_turbo_spool_player.pitch_scale = lerpf(0.75, 1.35, speed_ratio)
+			_turbo_spool_player.volume_db = lerpf(-26.0, -15.0 + float(TurboUpgradeManager.turbo_stage) * 1.2, speed_ratio)
+			if not _turbo_spool_player.playing:
+				_turbo_spool_player.play()
+		elif _turbo_spool_player.playing:
+			_turbo_spool_player.stop()
+
 	if throttle_input > 0.8:
 		_had_hard_throttle = true
-	elif (_had_hard_throttle or _prev_throttle_input > 0.8) and throttle_input <= 0.0:
+		_hard_throttle_grace = 0.15
+	elif _hard_throttle_grace > 0.0:
+		_hard_throttle_grace = maxf(0.0, _hard_throttle_grace - delta)
+		if _hard_throttle_grace <= 0.0 and throttle_input <= 0.75:
+			_had_hard_throttle = false
+
+	if (_had_hard_throttle or _prev_throttle_input > 0.8) and throttle_input <= 0.02:
 		_had_hard_throttle = false
+		_hard_throttle_grace = 0.0
 		if TurboUpgradeManager.turbo_stage > 0 and _turbo_flutter_cooldown <= 0.0:
 			_turbo_flutter_cooldown = 0.35
-			if turbo_flutter_player != null and turbo_flutter_player.stream != null:
-				var stage_pitch: float = 1.12 - float(TurboUpgradeManager.turbo_stage - 1) * 0.13
-				turbo_flutter_player.pitch_scale = stage_pitch * randf_range(0.97, 1.03)
-				turbo_flutter_player.volume_db = -3.0 + float(TurboUpgradeManager.turbo_stage) * 1.2
+			var stage_pitch: float = (1.12 - float(TurboUpgradeManager.turbo_stage - 1) * 0.13) * randf_range(0.97, 1.03)
+			var vol: float = -3.0 + float(TurboUpgradeManager.turbo_stage) * 1.2
+			if is_split_screen and _turbo_flutter_2d != null:
+				_turbo_flutter_2d.pitch_scale = stage_pitch
+				_turbo_flutter_2d.volume_db = vol
+				_turbo_flutter_2d.play()
+			elif turbo_flutter_player != null and turbo_flutter_player.stream != null:
+				turbo_flutter_player.pitch_scale = stage_pitch
+				turbo_flutter_player.volume_db = vol
 				turbo_flutter_player.play()
-	elif throttle_input < 0.8:
-		_had_hard_throttle = false
 
 func _create_synthesized_turbo_flutter_sound() -> AudioStreamWAV:
 	var sample_rate: int = 22050
@@ -603,6 +671,99 @@ func _create_synthesized_turbo_flutter_sound() -> AudioStreamWAV:
 	wav.data = byte_array
 	return wav
 
+func _create_synthesized_turbo_spool_sound() -> AudioStreamWAV:
+	var sample_rate: int = 22050
+	var duration: float = 0.25
+	var num_samples: int = int(sample_rate * duration)
+	var byte_array := PackedByteArray()
+	byte_array.resize(num_samples * 2)
+	for i in range(num_samples):
+		var t: float = float(i) / float(sample_rate)
+		var whistle: float = sin(t * 2600.0 * TAU) * 0.55 + sin(t * 5200.0 * TAU) * 0.20
+		var sample_val: int = int(clampf(whistle * 0.5, -1.0, 1.0) * 32767.0)
+		byte_array.encode_s16(i * 2, sample_val)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_end = num_samples
+	wav.data = byte_array
+	return wav
+
+func _setup_nos_system() -> void:
+	_nos_audio_player = AudioStreamPlayer.new()
+	_nos_audio_player.name = "NosAudioPlayer"
+	_nos_audio_player.stream = _create_synthesized_nos_sound()
+	_nos_audio_player.volume_db = -3.5
+	add_child(_nos_audio_player)
+
+func _check_nos_input(delta: float) -> void:
+	if is_nos_active:
+		_nos_active_timer -= delta
+		if exhaust_flame != null and not exhaust_flame.emitting:
+			exhaust_flame.restart()
+			exhaust_flame.emitting = true
+		if exhaust_flash != null:
+			exhaust_flash.light_energy = 6.2
+		if _nos_active_timer <= 0.0:
+			_nos_active_timer = 0.0
+			is_nos_active = false
+			_nos_cooldown_timer = nos_cooldown
+			if exhaust_flame != null:
+				exhaust_flame.emitting = false
+	elif _nos_cooldown_timer > 0.0:
+		_nos_cooldown_timer = maxf(0.0, _nos_cooldown_timer - delta)
+
+	var pressed_nos: bool = false
+	if player_id == 1:
+		pressed_nos = Input.is_key_pressed(KEY_F) or Input.is_action_pressed("nos_p1") or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_SHOULDER)
+	elif player_id == 2:
+		pressed_nos = Input.is_key_pressed(KEY_ENTER) or Input.is_action_pressed("nos_p2") or Input.is_joy_button_pressed(1, JOY_BUTTON_LEFT_SHOULDER)
+	else:
+		pressed_nos = Input.is_key_pressed(KEY_F) or Input.is_action_pressed("nos_p1")
+
+	if pressed_nos and not is_nos_active and _nos_cooldown_timer <= 0.0:
+		_activate_nos()
+
+func _activate_nos() -> void:
+	if is_nos_active or _nos_cooldown_timer > 0.0:
+		return
+	is_nos_active = true
+	_nos_active_timer = nos_duration
+	if exhaust_flame != null:
+		exhaust_flame.restart()
+		exhaust_flame.emitting = true
+	if exhaust_flash != null:
+		exhaust_flash.light_energy = 6.5
+	if _nos_audio_player != null and _nos_audio_player.stream != null:
+		_nos_audio_player.play()
+	var cam := get_node_or_null("CameraPivot")
+	if cam != null and cam.has_method("trigger_shake"):
+		cam.trigger_shake(0.28)
+
+func _create_synthesized_nos_sound() -> AudioStreamWAV:
+	var sample_rate: int = 22050
+	var duration: float = 0.75
+	var num_samples: int = int(sample_rate * duration)
+	var byte_array := PackedByteArray()
+	byte_array.resize(num_samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7711
+	for i in range(num_samples):
+		var t: float = float(i) / float(sample_rate)
+		var env: float = minf(t / 0.04, 1.0) * exp(-t * 2.4)
+		var turbine: float = sin(t * lerpf(480.0, 1400.0, t / duration) * TAU) * 0.35
+		var rush: float = rng.randf_range(-1.0, 1.0) * 0.65
+		var s: float = (turbine + rush) * env * 0.9
+		byte_array.encode_s16(i * 2, int(clampf(s, -1.0, 1.0) * 32767.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.data = byte_array
+	return wav
+
 func _setup_visual_lighting() -> void:
 	if taillight_mesh != null:
 		var base_mat: Material = null
@@ -615,16 +776,6 @@ func _setup_visual_lighting() -> void:
 			taillight_mesh.material_override = _taillight_mat
 
 func _setup_enhanced_car_visuals() -> void:
-	var car_mesh := find_child("CarBodyMesh", true, false) as MeshInstance3D
-	if car_mesh:
-		var paint_mat := StandardMaterial3D.new()
-		paint_mat.albedo_color = Color(0.08, 0.08, 0.1) # Deep midnight metallic
-		paint_mat.metallic = 0.9
-		paint_mat.roughness = 0.15
-		paint_mat.clearcoat_enabled = true
-		paint_mat.clearcoat = 1.0
-		car_mesh.material_override = paint_mat
-
 	# Neon Underglow Light (disabled on WebGL to save per-frame point-light fill rate)
 	if not WebPerfUtils.is_web():
 		var underglow := OmniLight3D.new()
@@ -858,7 +1009,8 @@ func _create_smoke_particles(p_name: String) -> GPUParticles3D:
 
 func _emit_hud_info() -> void:
 	var vel_horizontal = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
-	var speed_kph = clampf(vel_horizontal.length() * 3.6, 0.0, max_speed_kmh)
+	var effective_cap: float = max_speed_kmh + (nos_speed_bonus_kmh if is_nos_active else 0.0)
+	var speed_kph = clampf(vel_horizontal.length() * 3.6, 0.0, effective_cap)
 	
 	var bank_ratio: float = 1.0
 	if not is_drifting:
@@ -877,7 +1029,15 @@ func _emit_hud_info() -> void:
 		"straight_driving_timer": straight_driving_timer,
 		"stage_time_left": stage_time_left,
 		"time_left": stage_time_left,
-		"is_stage_running": is_stage_running
+		"is_stage_running": is_stage_running,
+		"nos_active": is_nos_active,
+		"nos_time_left": _nos_active_timer,
+		"nos_duration": nos_duration,
+		"nos_cooldown_left": _nos_cooldown_timer,
+		"nos_cooldown_total": nos_cooldown,
+		"nos_ready": (not is_nos_active and _nos_cooldown_timer <= 0.0),
+		"player_id": player_id,
+		"is_split_screen": is_split_screen
 	}
 	drift_updated.emit(info)
 
@@ -908,6 +1068,12 @@ func _setup_car_horn() -> void:
 		print("NOTE: Drop car_horn.wav into res://assets/audio/ for a custom horn sound.")
 		horn_audio.stream = _create_synthesized_horn_sound()
 
+	if is_split_screen:
+		_horn_audio_2d = AudioStreamPlayer.new()
+		_horn_audio_2d.name = "HornPlayer2D"
+		_horn_audio_2d.stream = horn_audio.stream
+		add_child(_horn_audio_2d)
+
 # Call _check_horn_input(delta) inside your _physics_process(delta) function:
 func _check_horn_input(delta: float) -> void:
 	if horn_cooldown > 0.0:
@@ -915,15 +1081,19 @@ func _check_horn_input(delta: float) -> void:
 		return
 		
 	var honked: bool = false
-	if (player_id == 1 or player_id == 0) and (Input.is_key_pressed(KEY_G) or (InputMap.has_action("horn_p1") and Input.is_action_pressed("horn_p1"))):
+	if (player_id == 1 or player_id == 0) and (Input.is_key_pressed(KEY_G) or Input.is_joy_button_pressed(0, JOY_BUTTON_Y) or (InputMap.has_action("horn_p1") and Input.is_action_pressed("horn_p1"))):
 		honked = true
-	elif (player_id == 2 or player_id == 0) and (Input.is_key_pressed(KEY_1) or Input.is_key_pressed(KEY_KP_1) or (InputMap.has_action("horn_p2") and Input.is_action_pressed("horn_p2"))):
+	elif (player_id == 2 or player_id == 0) and (Input.is_key_pressed(KEY_1) or Input.is_key_pressed(KEY_KP_1) or Input.is_joy_button_pressed(1, JOY_BUTTON_Y) or (InputMap.has_action("horn_p2") and Input.is_action_pressed("horn_p2"))):
 		honked = true
 		
 	if honked:
 		horn_cooldown = 0.35 # Prevent audio clipping / spamming
-		if horn_audio and horn_audio.stream:
-			horn_audio.pitch_scale = randf_range(0.95, 1.05) # Slight pitch variation
+		var pitch: float = randf_range(0.95, 1.05)
+		if is_split_screen and _horn_audio_2d != null:
+			_horn_audio_2d.pitch_scale = pitch
+			_horn_audio_2d.play()
+		elif horn_audio and horn_audio.stream:
+			horn_audio.pitch_scale = pitch # Slight pitch variation
 			horn_audio.play()
 		else:
 			print("HONK! (P%d)" % player_id)

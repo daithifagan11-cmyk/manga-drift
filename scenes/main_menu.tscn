@@ -866,12 +866,12 @@ alignment = 1
 [node name="TitleLabel" type="Label" parent="MenuCanvas/CarSelectContainer/VBox/CarS15Button/Margin/HBox/TextVBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
-text = "SILVIA S15 SPEC-R"
+text = "SILVIA S13 COUPE"
 
 [node name="SubLabel" type="Label" parent="MenuCanvas/CarSelectContainer/VBox/CarS15Button/Margin/HBox/TextVBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 10
-text = "CRIMSON RED // SR20DET TURBO"
+text = "CRIMSON RED // CLASSIC JDM"
 
 [node name="BadgeLabel" type="Label" parent="MenuCanvas/CarSelectContainer/VBox/CarS15Button/Margin/HBox"]
 layout_mode = 2
