@@ -591,7 +591,7 @@ func _setup_tire_smoke() -> void:
 				smoke_left = smoke_node
 			else:
 				smoke_right = smoke_node
-	var web_smoke_amount: int = 28 if WebPerfUtils.is_web() else 80
+	var web_smoke_amount: int = 24 if WebPerfUtils.is_web() else 32
 	for s in [smoke_left, smoke_right]:
 		if s != null:
 			s.amount = web_smoke_amount
@@ -1144,7 +1144,7 @@ func _create_smoke_particles(p_name: String) -> GPUParticles3D:
 	var particles := GPUParticles3D.new()
 	particles.name = p_name
 	particles.emitting = false
-	particles.amount = 80
+	particles.amount = 24 if WebPerfUtils.is_web() else 32
 	particles.lifetime = 1.25
 	particles.explosiveness = 0.0
 	particles.randomness = 0.45

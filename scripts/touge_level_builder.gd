@@ -343,6 +343,7 @@ func _spawn_streetlamps_and_foliage(curve: Curve3D, hw: float) -> void:
 		mm_trees.multimesh.instance_count = tree_transforms.size()
 		for i in range(tree_transforms.size()):
 			mm_trees.multimesh.set_instance_transform(i, tree_transforms[i])
+		WebPerfUtils.apply_visibility_range(mm_trees, 260.0, 20.0)
 		forest_node.add_child(mm_trees)
 
 	if not bush_transforms.is_empty():
@@ -354,6 +355,7 @@ func _spawn_streetlamps_and_foliage(curve: Curve3D, hw: float) -> void:
 		mm_bushes.multimesh.instance_count = bush_transforms.size()
 		for i in range(bush_transforms.size()):
 			mm_bushes.multimesh.set_instance_transform(i, bush_transforms[i])
+		WebPerfUtils.apply_visibility_range(mm_bushes, 150.0, 15.0)
 		forest_node.add_child(mm_bushes)
 		WebPerfUtils.disable_shadows_on_subtree(mm_bushes)
 
@@ -421,44 +423,16 @@ func _spawn_realistic_forest_and_stumps(curve: Curve3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
 
-	# 1. Photorealistic Bark Material
-	var bark_mat := StandardMaterial3D.new()
-	bark_mat.albedo_color = Color(0.14, 0.10, 0.07)
-	bark_mat.roughness = 0.96
-	bark_mat.normal_enabled = true
-	bark_mat.normal_scale = 3.5
-	bark_mat.normal_texture = ForestUtils.create_pine_bark_material().normal_texture
-	bark_mat.uv1_scale = Vector3(1.0, 4.0, 1.0)
-
-	# 2. Photorealistic Needle Material
-	var needle_mat := StandardMaterial3D.new()
-	needle_mat.albedo_color = Color(0.05, 0.16, 0.08)
-	needle_mat.roughness = 0.85
-	needle_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
-	needle_mat.subsurf_scatter_enabled = true
-	needle_mat.subsurf_scatter_strength = 0.25
-	needle_mat.subsurf_scatter_transmittance_enabled = true
-	needle_mat.subsurf_scatter_transmittance_color = Color(0.08, 0.25, 0.10)
-
-	# 3. Tree Stump Mesh with Wood Grain Top
-	var stump_mesh := CylinderMesh.new()
-	stump_mesh.top_radius = 0.45
-	stump_mesh.bottom_radius = 0.55
-	stump_mesh.height = 0.7
-	var stump_mat := StandardMaterial3D.new()
-	stump_mat.albedo_color = Color(0.22, 0.15, 0.10)
-	stump_mat.roughness = 0.9
-	stump_mat.albedo_texture = ForestUtils.create_stump_rings_material().albedo_texture
-	stump_mesh.material = stump_mat
-
+	var stump_mesh := ForestUtils.create_tree_stump_mesh()
 	var trunk_mesh := ForestUtils.create_oak_trunk_and_branches_mesh()
 	var canopy_mesh := ForestUtils.create_oak_canopy_mesh()
 
 	# Ensure trees and stumps stay strictly off the asphalt road
 	var min_clearance: float = (road_width * 0.5) + 6.0 # Extra safety margin
 	var baked_pts: PackedVector3Array = curve.get_baked_points()
+	var stump_tfs: Array[Transform3D] = []
+	var tree_tfs: Array[Transform3D] = []
 
-	# Spawn tree stumps and companion pines strictly on outer grassy shoulders
 	for i in range(0, baked_pts.size(), 14):
 		var pt: Vector3 = baked_pts[i]
 		var next_idx: int = (i + 1) % baked_pts.size()
@@ -468,22 +442,16 @@ func _spawn_realistic_forest_and_stumps(curve: Curve3D) -> void:
 		var dist: float = min_clearance + rng.randf_range(0.8, 4.5)
 		var stump_pos: Vector3 = pt + normal * (side * dist) + Vector3(0.0, 0.3, 0.0)
 
-		# Ensure trees and stumps stay strictly off the asphalt road
 		var too_close: bool = false
 		for bp in baked_pts:
 			if Vector2(stump_pos.x, stump_pos.z).distance_to(Vector2(bp.x, bp.z)) < min_clearance:
 				too_close = true
 				break
-
 		if too_close:
-			continue # Skip spawning this tree/stump if it touches the road
+			continue
 
-		var stump := MeshInstance3D.new()
-		stump.mesh = stump_mesh
-		stump.global_transform = Transform3D(Basis.IDENTITY, stump_pos)
-		add_child(stump)
+		stump_tfs.append(Transform3D(Basis.IDENTITY, stump_pos))
 
-		# Companion pine trees along the track border
 		if (i / 14) % 2 == 0:
 			var tree_pos: Vector3 = stump_pos + normal * (side * rng.randf_range(2.5, 5.0))
 			var tree_too_close: bool = false
@@ -491,26 +459,48 @@ func _spawn_realistic_forest_and_stumps(curve: Curve3D) -> void:
 				if Vector2(tree_pos.x, tree_pos.z).distance_to(Vector2(bp.x, bp.z)) < min_clearance:
 					tree_too_close = true
 					break
-
 			if tree_too_close:
-				continue # Skip spawning this tree/stump if it touches the road
-			var tree_root := Node3D.new()
+				continue
 			var t_scale: float = rng.randf_range(0.85, 1.30)
-			tree_root.position = tree_pos - Vector3(0.0, 0.25, 0.0)
-			tree_root.rotation.y = rng.randf_range(0.0, TAU)
-			tree_root.scale = Vector3(t_scale * rng.randf_range(0.92, 1.12), t_scale, t_scale * rng.randf_range(0.92, 1.12))
+			var rot_y: float = rng.randf_range(0.0, TAU)
+			var b := Basis(Vector3.UP, rot_y).scaled(Vector3(t_scale * rng.randf_range(0.92, 1.12), t_scale, t_scale * rng.randf_range(0.92, 1.12)))
+			tree_tfs.append(Transform3D(b, tree_pos - Vector3(0.0, 0.25, 0.0)))
 
-			var trunk := MeshInstance3D.new()
-			trunk.mesh = trunk_mesh
-			trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			tree_root.add_child(trunk)
+	if not stump_tfs.is_empty():
+		var mm_stumps := MultiMeshInstance3D.new()
+		mm_stumps.name = "ShoulderTreeStumps"
+		mm_stumps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mm_stumps.multimesh = MultiMesh.new()
+		mm_stumps.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		mm_stumps.multimesh.mesh = stump_mesh
+		mm_stumps.multimesh.instance_count = stump_tfs.size()
+		for j in range(stump_tfs.size()):
+			mm_stumps.multimesh.set_instance_transform(j, stump_tfs[j])
+		WebPerfUtils.apply_visibility_range(mm_stumps, 140.0, 15.0)
+		add_child(mm_stumps)
 
-			var canopy := MeshInstance3D.new()
-			canopy.mesh = canopy_mesh
-			canopy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			tree_root.add_child(canopy)
-
-			add_child(tree_root)
+	if not tree_tfs.is_empty():
+		var mm_trunks := MultiMeshInstance3D.new()
+		mm_trunks.name = "ShoulderOakTrunks"
+		mm_trunks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if WebPerfUtils.is_web() else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mm_trunks.multimesh = MultiMesh.new()
+		mm_trunks.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		mm_trunks.multimesh.mesh = trunk_mesh
+		mm_trunks.multimesh.instance_count = tree_tfs.size()
+		var mm_canopies := MultiMeshInstance3D.new()
+		mm_canopies.name = "ShoulderOakCanopies"
+		mm_canopies.cast_shadow = mm_trunks.cast_shadow
+		mm_canopies.multimesh = MultiMesh.new()
+		mm_canopies.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		mm_canopies.multimesh.mesh = canopy_mesh
+		mm_canopies.multimesh.instance_count = tree_tfs.size()
+		for j in range(tree_tfs.size()):
+			mm_trunks.multimesh.set_instance_transform(j, tree_tfs[j])
+			mm_canopies.multimesh.set_instance_transform(j, tree_tfs[j])
+		WebPerfUtils.apply_visibility_range(mm_trunks, 240.0, 20.0)
+		WebPerfUtils.apply_visibility_range(mm_canopies, 240.0, 20.0)
+		add_child(mm_trunks)
+		add_child(mm_canopies)
 
 func _build_mountain_terrain_and_bay() -> void:
 	var land_mat := StandardMaterial3D.new()
@@ -591,6 +581,9 @@ func _fill_platform_with_forest(curve: Curve3D, hw: float) -> void:
 	WebPerfUtils.disable_shadows_on_subtree(mm_trunks)
 	WebPerfUtils.disable_shadows_on_subtree(mm_canopies)
 	WebPerfUtils.disable_shadows_on_subtree(mm_stumps)
+	WebPerfUtils.apply_visibility_range(mm_trunks, 260.0, 20.0)
+	WebPerfUtils.apply_visibility_range(mm_canopies, 260.0, 20.0)
+	WebPerfUtils.apply_visibility_range(mm_stumps, 140.0, 15.0)
 
 	var baked_pts: PackedVector3Array = curve.get_baked_points()
 	# Ensure trees and stumps stay strictly off the asphalt road

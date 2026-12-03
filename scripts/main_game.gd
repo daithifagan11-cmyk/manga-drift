@@ -48,12 +48,14 @@ func _resolve_map_and_cars() -> void:
 			car2_scene_path = "res://scenes/drift_car.tscn"
 
 func _setup_split_screen() -> void:
-	# 1. Enable own world & 3D audio listeners on split-screen SubViewports so vehicle audio plays cleanly
+	# 1. Enable own world, 3D audio listeners, and Chromebook-friendly resolution scaling
 	sub_viewport1.own_world_3d = true
 	sub_viewport1.audio_listener_enable_3d = true
 	sub_viewport1.audio_listener_enable_2d = true
 	sub_viewport2.audio_listener_enable_3d = true
 	sub_viewport2.audio_listener_enable_2d = true
+	WebPerfUtils.configure_split_screen_viewport(sub_viewport1)
+	WebPerfUtils.configure_split_screen_viewport(sub_viewport2)
 
 	# 2. Instantiate Level in SubViewport1
 	if not ResourceLoader.exists(level_scene_path):

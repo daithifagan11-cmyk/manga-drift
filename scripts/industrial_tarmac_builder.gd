@@ -376,6 +376,8 @@ func _spawn_distant_treelines() -> void:
 	mm_trunks.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	mm_trunks.multimesh.mesh = trunk_mesh
 	mm_trunks.multimesh.instance_count = total_trees
+	WebPerfUtils.disable_shadows_on_subtree(mm_trunks)
+	WebPerfUtils.apply_visibility_range(mm_trunks, 280.0, 20.0)
 	tree_root.add_child(mm_trunks)
 
 	var mm_canopies := MultiMeshInstance3D.new()
@@ -383,6 +385,8 @@ func _spawn_distant_treelines() -> void:
 	mm_canopies.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	mm_canopies.multimesh.mesh = canopy_mesh
 	mm_canopies.multimesh.instance_count = total_trees
+	WebPerfUtils.disable_shadows_on_subtree(mm_canopies)
+	WebPerfUtils.apply_visibility_range(mm_canopies, 280.0, 20.0)
 	tree_root.add_child(mm_canopies)
 
 	# 3D Tree Stumps along treeline perimeter
@@ -394,6 +398,8 @@ func _spawn_distant_treelines() -> void:
 	mm_stumps.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	mm_stumps.multimesh.mesh = stump_mesh
 	mm_stumps.multimesh.instance_count = total_stumps
+	WebPerfUtils.disable_shadows_on_subtree(mm_stumps)
+	WebPerfUtils.apply_visibility_range(mm_stumps, 180.0, 15.0)
 	tree_root.add_child(mm_stumps)
 
 	var stump_idx: int = 0

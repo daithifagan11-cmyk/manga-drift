@@ -1,5 +1,7 @@
 class_name ForestUtils
 
+const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+
 ## Procedural mature deciduous oak / sycamore tree, stump, and bark/foliage builders
 ## with static GPU mesh & material caching for MultiMeshInstance3D performance.
 
@@ -17,7 +19,7 @@ static func create_oak_bark_material() -> StandardMaterial3D:
 	bark_mat.albedo_color = Color(0.88, 0.84, 0.80)
 	bark_mat.roughness = 0.92
 	bark_mat.albedo_texture = _create_oak_bark_albedo_texture()
-	bark_mat.normal_enabled = true
+	bark_mat.normal_enabled = not WebPerfUtils.is_web()
 	bark_mat.normal_scale = 2.6
 
 	var bark_noise := NoiseTexture2D.new()
@@ -43,27 +45,28 @@ static func create_oak_foliage_material() -> StandardMaterial3D:
 	leaf_mat.albedo_color = Color(1.0, 1.0, 1.0)
 	leaf_mat.albedo_texture = _create_leaf_cluster_texture()
 	leaf_mat.roughness = 0.84
-	leaf_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
-	leaf_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-	leaf_mat.normal_enabled = true
-	leaf_mat.normal_scale = 1.6
+	if not WebPerfUtils.is_web():
+		leaf_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
+		leaf_mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+		leaf_mat.normal_enabled = true
+		leaf_mat.normal_scale = 1.6
 
-	var leaf_bump := NoiseTexture2D.new()
-	leaf_bump.as_normal_map = true
-	leaf_bump.bump_strength = 6.5
-	leaf_bump.width = 128
-	leaf_bump.height = 128
-	var fnl := FastNoiseLite.new()
-	fnl.noise_type = FastNoiseLite.TYPE_CELLULAR
-	fnl.frequency = 0.11
-	fnl.fractal_octaves = 3
-	leaf_bump.noise = fnl
-	leaf_mat.normal_texture = leaf_bump
+		var leaf_bump := NoiseTexture2D.new()
+		leaf_bump.as_normal_map = true
+		leaf_bump.bump_strength = 6.5
+		leaf_bump.width = 128
+		leaf_bump.height = 128
+		var fnl := FastNoiseLite.new()
+		fnl.noise_type = FastNoiseLite.TYPE_CELLULAR
+		fnl.frequency = 0.11
+		fnl.fractal_octaves = 3
+		leaf_bump.noise = fnl
+		leaf_mat.normal_texture = leaf_bump
 
-	leaf_mat.subsurf_scatter_enabled = true
-	leaf_mat.subsurf_scatter_strength = 0.22
-	leaf_mat.subsurf_scatter_transmittance_enabled = true
-	leaf_mat.subsurf_scatter_transmittance_color = Color(0.32, 0.56, 0.14)
+		leaf_mat.subsurf_scatter_enabled = true
+		leaf_mat.subsurf_scatter_strength = 0.22
+		leaf_mat.subsurf_scatter_transmittance_enabled = true
+		leaf_mat.subsurf_scatter_transmittance_color = Color(0.32, 0.56, 0.14)
 	_oak_foliage_mat = leaf_mat
 	return leaf_mat
 

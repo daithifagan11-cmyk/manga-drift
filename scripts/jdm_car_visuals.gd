@@ -4,8 +4,19 @@ extends Object
 ## subtly curved fenders, pop-up headlights, glowing amber taillights,
 ## and deep-dish SSR wheels with static mesh caching.
 
+const WebPerfUtils = preload("res://scripts/web_perf_utils.gd")
+
 static var _body_mesh_cache: Dictionary = {}
 static var _wheel_mesh_cache: Dictionary = {}
+static var _mat_cache: Dictionary = {}
+
+static func _shared_std_mat(key: String, init_fn: Callable) -> StandardMaterial3D:
+	if _mat_cache.has(key):
+		return _mat_cache[key] as StandardMaterial3D
+	var mat := StandardMaterial3D.new()
+	init_fn.call(mat)
+	_mat_cache[key] = mat
+	return mat
 
 static func resolve_car_style(car_node: Node) -> String:
 	if car_node == null:
@@ -50,13 +61,16 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "", force
 	var meshes: Dictionary = _get_or_build_body_meshes(style, spec, has_wb)
 
 	# 1. Primary painted bodywork (smoothed JDM silhouette + subtly curved fenders)
-	var paint_mat := StandardMaterial3D.new()
-	paint_mat.albedo_color = spec["paint_color"]
-	paint_mat.metallic = spec["paint_metallic"]
-	paint_mat.roughness = 0.24
-	paint_mat.clearcoat_enabled = true
-	paint_mat.clearcoat = 0.65
-	paint_mat.clearcoat_roughness = 0.14
+	var paint_color: Color = spec["paint_color"]
+	var paint_met: float = float(spec["paint_metallic"])
+	var paint_mat := _shared_std_mat("paint_%s" % style, func(m: StandardMaterial3D):
+		m.albedo_color = paint_color
+		m.metallic = paint_met
+		m.roughness = 0.24
+		m.clearcoat_enabled = true
+		m.clearcoat = 0.65
+		m.clearcoat_roughness = 0.14
+	)
 
 	var body_inst := MeshInstance3D.new()
 	body_inst.name = "CarBodyMesh"
@@ -65,10 +79,12 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "", force
 	car_model.add_child(body_inst)
 
 	# 2. Two-tone lower aero skirts / bumpers / wheel-arch trim
-	var trim_mat := StandardMaterial3D.new()
-	trim_mat.albedo_color = spec["trim_color"]
-	trim_mat.metallic = 0.12
-	trim_mat.roughness = 0.62
+	var trim_color: Color = spec["trim_color"]
+	var trim_mat := _shared_std_mat("trim_%s" % str(trim_color), func(m: StandardMaterial3D):
+		m.albedo_color = trim_color
+		m.metallic = 0.12
+		m.roughness = 0.62
+	)
 
 	var trim_inst := MeshInstance3D.new()
 	trim_inst.name = "LowerTrimMesh"
@@ -77,15 +93,17 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "", force
 	car_model.add_child(trim_inst)
 
 	# 2b. Recessed matte dark inner wheel-well liners at all 4 wheel arches
-	var liner_mat := StandardMaterial3D.new()
-	liner_mat.albedo_color = Color(0.03, 0.03, 0.035)
-	liner_mat.metallic = 0.0
-	liner_mat.roughness = 0.94
+	var liner_mat := _shared_std_mat("wheel_well_liner", func(m: StandardMaterial3D):
+		m.albedo_color = Color(0.03, 0.03, 0.035)
+		m.metallic = 0.0
+		m.roughness = 0.94
+	)
 
 	var well_inst := MeshInstance3D.new()
 	well_inst.name = "WheelWellMesh"
 	well_inst.mesh = meshes["wells"]
 	well_inst.material_override = liner_mat
+	well_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	car_model.add_child(well_inst)
 
 	# 2c. Tailored sculpted fender flares framing each wheel cutout
@@ -97,10 +115,11 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "", force
 	car_model.add_child(flare_inst)
 
 	if has_wb:
-		var aero_mat := StandardMaterial3D.new()
-		aero_mat.albedo_color = Color(0.06, 0.065, 0.08)
-		aero_mat.metallic = 0.30
-		aero_mat.roughness = 0.42
+		var aero_mat := _shared_std_mat("widebody_aero", func(m: StandardMaterial3D):
+			m.albedo_color = Color(0.06, 0.065, 0.08)
+			m.metallic = 0.30
+			m.roughness = 0.42
+		)
 
 		if meshes.has("aero"):
 			var aero_inst := MeshInstance3D.new()
@@ -110,24 +129,28 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "", force
 			car_model.add_child(aero_inst)
 
 		if meshes.has("rivets"):
-			var rivet_mat := StandardMaterial3D.new()
-			rivet_mat.albedo_color = Color(0.14, 0.14, 0.16)
-			rivet_mat.metallic = 0.85
-			rivet_mat.roughness = 0.28
+			var rivet_mat := _shared_std_mat("widebody_rivets", func(m: StandardMaterial3D):
+				m.albedo_color = Color(0.14, 0.14, 0.16)
+				m.metallic = 0.85
+				m.roughness = 0.28
+			)
 			var rivet_inst := MeshInstance3D.new()
 			rivet_inst.name = "WidebodyRivetsMesh"
 			rivet_inst.mesh = meshes["rivets"]
 			rivet_inst.material_override = rivet_mat
+			rivet_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			WebPerfUtils.apply_visibility_range(rivet_inst, 65.0, 10.0)
 			car_model.add_child(rivet_inst)
 
 	# 3. Dark tinted glass greenhouse & side windows (high specular & low roughness)
-	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.03, 0.04, 0.06, 1.0)
-	glass_mat.metallic = 0.45
-	glass_mat.roughness = 0.05
-	glass_mat.clearcoat_enabled = true
-	glass_mat.clearcoat = 1.0
-	glass_mat.clearcoat_roughness = 0.03
+	var glass_mat := _shared_std_mat("cabin_glass", func(m: StandardMaterial3D):
+		m.albedo_color = Color(0.03, 0.04, 0.06, 1.0)
+		m.metallic = 0.45
+		m.roughness = 0.05
+		m.clearcoat_enabled = true
+		m.clearcoat = 1.0
+		m.clearcoat_roughness = 0.03
+	)
 
 	var glass_inst := MeshInstance3D.new()
 	glass_inst.name = "CabinGlassMesh"
@@ -136,15 +159,18 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "", force
 	car_model.add_child(glass_inst)
 
 	# 3b. Distinct door seams, B-pillars, side trim strips, and door handles
-	var door_trim_mat := StandardMaterial3D.new()
-	door_trim_mat.albedo_color = Color(0.07, 0.07, 0.09)
-	door_trim_mat.metallic = 0.25
-	door_trim_mat.roughness = 0.48
+	var door_trim_mat := _shared_std_mat("door_details_trim", func(m: StandardMaterial3D):
+		m.albedo_color = Color(0.07, 0.07, 0.09)
+		m.metallic = 0.25
+		m.roughness = 0.48
+	)
 
 	var door_inst := MeshInstance3D.new()
 	door_inst.name = "DoorDetailsMesh"
 	door_inst.mesh = meshes["doors"]
 	door_inst.material_override = door_trim_mat
+	door_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	WebPerfUtils.apply_visibility_range(door_inst, 65.0, 10.0)
 	car_model.add_child(door_inst)
 
 	# 4. Rear wing / ducktail spoiler tailored per JDM model
@@ -160,10 +186,11 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "", force
 	dark_grill.name = "FrontGrilleMesh"
 	var grill_box := BoxMesh.new()
 	grill_box.size = Vector3(0.86, 0.17, 0.08)
-	var grill_mat := StandardMaterial3D.new()
-	grill_mat.albedo_color = Color(0.14, 0.15, 0.17)
-	grill_mat.metallic = 0.55
-	grill_mat.roughness = 0.45
+	var grill_mat := _shared_std_mat("front_grille", func(m: StandardMaterial3D):
+		m.albedo_color = Color(0.14, 0.15, 0.17)
+		m.metallic = 0.55
+		m.roughness = 0.45
+	)
 	grill_box.material = grill_mat
 	dark_grill.mesh = grill_box
 	dark_grill.position = Vector3(0.0, 0.34, -float(spec["front_z"]) - 0.02)
@@ -176,10 +203,11 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "", force
 	ex_cyl.bottom_radius = 0.06
 	ex_cyl.height = 0.24
 	ex_cyl.radial_segments = 14
-	var chrome_mat := StandardMaterial3D.new()
-	chrome_mat.albedo_color = Color(0.86, 0.88, 0.91)
-	chrome_mat.metallic = 0.92
-	chrome_mat.roughness = 0.16
+	var chrome_mat := _shared_std_mat("chrome_exhaust", func(m: StandardMaterial3D):
+		m.albedo_color = Color(0.86, 0.88, 0.91)
+		m.metallic = 0.92
+		m.roughness = 0.16
+	)
 	ex_cyl.material = chrome_mat
 	exhaust.mesh = ex_cyl
 	exhaust.rotation.x = PI * 0.5
@@ -190,12 +218,13 @@ static func apply_car_visuals(car_node: Node3D, forced_style: String = "", force
 	_apply_popup_headlights(car_model, spec, trim_mat)
 
 	# 7. Glowing warm amber taillights (preserved under name "TaillightRed" for brake pulsing)
-	var amber_mat := StandardMaterial3D.new()
-	amber_mat.albedo_color = Color(1.0, 0.54, 0.08)
-	amber_mat.emission_enabled = true
-	amber_mat.emission = Color(1.0, 0.46, 0.04)
-	amber_mat.emission_energy_multiplier = 3.2
-	amber_mat.roughness = 0.2
+	var amber_mat := _shared_std_mat("amber_taillight", func(m: StandardMaterial3D):
+		m.albedo_color = Color(1.0, 0.54, 0.08)
+		m.emission_enabled = true
+		m.emission = Color(1.0, 0.46, 0.04)
+		m.emission_energy_multiplier = 3.2
+		m.roughness = 0.2
+	)
 
 	var tail_bar := MeshInstance3D.new()
 	tail_bar.name = "TaillightRed"

@@ -653,7 +653,7 @@ mesh = SubResource("BoxMesh_te37_spoke")
 [node name="SmokeLeft" type="GPUParticles3D" parent="WheelRL"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 0.2)
 emitting = false
-amount = 80
+amount = 24
 lifetime = 1.25
 explosiveness = 0.0
 randomness = 0.45
@@ -697,7 +697,7 @@ mesh = SubResource("BoxMesh_te37_spoke")
 [node name="SmokeRight" type="GPUParticles3D" parent="WheelRR"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 0.2)
 emitting = false
-amount = 80
+amount = 24
 lifetime = 1.25
 explosiveness = 0.0
 randomness = 0.45
