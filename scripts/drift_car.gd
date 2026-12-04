@@ -47,6 +47,11 @@ var drift_side: float = 0.0 # +1 = sliding left, -1 = sliding right
 var is_drifting: bool = false
 var is_high_angle: bool = false
 var has_widebody: bool = false
+var override_speed_tier: int = -1
+var override_turbo_stage: int = -1
+var override_widebody: int = -1
+var equipped_speed_tier: int = 0
+var equipped_turbo_stage: int = 0
 var spawn_transform: Transform3D
 
 # Scoring & State
@@ -161,7 +166,7 @@ func _ready() -> void:
 	_setup_engine_audio()
 	_setup_turbo_flutter()
 	_setup_nos_system()
-	JdmCarVisuals.apply_car_visuals(self)
+	JdmCarVisuals.apply_car_visuals(self, "", override_widebody)
 	if has_widebody:
 		max_steer_angle = 0.72 # Extra wide-track lock stability
 	_setup_visual_lighting()
@@ -597,15 +602,24 @@ func _setup_tire_smoke() -> void:
 			s.amount = web_smoke_amount
 
 func _apply_speed_upgrade() -> void:
-	var base_speed_kmh: float = 60.0
-	match CarUpgradeManager.speed_tier:
-		0:
-			base_speed_kmh = 60.0
-		1:
-			base_speed_kmh = 70.0
-		_:
-			base_speed_kmh = 80.0
-	max_speed_kmh = base_speed_kmh + TurboUpgradeManager.get_speed_boost_kmh()
+	var style := JdmCarVisuals.resolve_car_style(self)
+	var car_upg := get_node_or_null("/root/CarUpgradeManager")
+	var turbo_upg := get_node_or_null("/root/TurboUpgradeManager")
+	if override_speed_tier >= 0:
+		equipped_speed_tier = override_speed_tier
+	elif car_upg != null and car_upg.has_method("get_equipped_speed_tier"):
+		equipped_speed_tier = int(car_upg.call("get_equipped_speed_tier", style))
+	else:
+		equipped_speed_tier = 0
+	if override_turbo_stage >= 0:
+		equipped_turbo_stage = override_turbo_stage
+	elif turbo_upg != null and turbo_upg.has_method("get_equipped_turbo_stage"):
+		equipped_turbo_stage = int(turbo_upg.call("get_equipped_turbo_stage", style))
+	else:
+		equipped_turbo_stage = 0
+	var base_speed_kmh: float = float(car_upg.call("get_max_speed_kmh", equipped_speed_tier, style)) if (car_upg != null and car_upg.has_method("get_max_speed_kmh")) else (60.0 + float(equipped_speed_tier) * 10.0)
+	var turbo_boost_kmh: float = float(turbo_upg.call("get_speed_boost_kmh", equipped_turbo_stage, style)) if (turbo_upg != null and turbo_upg.has_method("get_speed_boost_kmh")) else (float(equipped_turbo_stage) * 10.0)
+	max_speed_kmh = base_speed_kmh + turbo_boost_kmh
 
 func _setup_turbo_flutter() -> void:
 	var flutter_paths: Array[String] = [
@@ -832,12 +846,12 @@ func _check_turbo_flutter(delta: float) -> void:
 		_turbo_flutter_cooldown = maxf(0.0, _turbo_flutter_cooldown - delta)
 
 	# Audible turbo spool tied to RPM + boost when equipped or factory-turbocharged
-	var has_turbo: bool = TurboUpgradeManager.turbo_stage > 0 or bool(_engine_profile.get("has_factory_turbo", false))
+	var has_turbo: bool = equipped_turbo_stage > 0 or bool(_engine_profile.get("has_factory_turbo", false))
 	var redline: float = float(_engine_profile.get("redline_rpm", 8000.0))
 	var rpm_ratio: float = clampf((engine_rpm - 2200.0) / maxf(1.0, redline - 2200.0), 0.0, 1.0)
 	if _turbo_spool_player != null and _turbo_spool_player.stream != null:
 		if has_turbo and throttle_input > 0.35 and rpm_ratio > 0.15 and _shift_cut_timer <= 0.0:
-			var stage_db: float = float(TurboUpgradeManager.turbo_stage) * 1.4 + float(_engine_profile.get("spool_gain_boost", 0.0))
+			var stage_db: float = float(equipped_turbo_stage) * 1.4 + float(_engine_profile.get("spool_gain_boost", 0.0))
 			var split_db: float = -4.5 if is_split_screen else 0.0
 			_turbo_spool_player.pitch_scale = lerpf(0.72, 1.42, rpm_ratio)
 			_turbo_spool_player.volume_db = clampf(lerpf(-29.0, -17.5 + stage_db, rpm_ratio) + split_db, -40.0, -10.0)
@@ -859,7 +873,7 @@ func _check_turbo_flutter(delta: float) -> void:
 		_hard_throttle_grace = 0.0
 		if has_turbo and _turbo_flutter_cooldown <= 0.0:
 			_turbo_flutter_cooldown = 0.35
-			var eff_stage: int = maxi(1, TurboUpgradeManager.turbo_stage)
+			var eff_stage: int = maxi(1, equipped_turbo_stage)
 			var stage_pitch: float = (1.12 - float(eff_stage - 1) * 0.13) * randf_range(0.97, 1.03)
 			var vol: float = -3.0 + float(eff_stage) * 1.2 + (-3.0 if is_split_screen else 0.0)
 			if is_split_screen and _turbo_flutter_2d != null:

@@ -1,0 +1,50 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/tokyo_center_builder.gd" id="1_builder"]
+[ext_resource type="PackedScene" path="res://scenes/drift_car.tscn" id="2_car"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_tokyo"]
+sky_top_color = Color(0.03, 0.04, 0.11, 1)
+sky_horizon_color = Color(0.11, 0.1, 0.24, 1)
+ground_bottom_color = Color(0.02, 0.03, 0.07, 1)
+ground_horizon_color = Color(0.06, 0.07, 0.15, 1)
+sun_angle_max = 18.0
+
+[sub_resource type="Sky" id="Sky_tokyo"]
+sky_material = SubResource("ProceduralSkyMaterial_tokyo")
+
+[sub_resource type="Environment" id="Environment_tokyo"]
+background_mode = 2
+sky = SubResource("Sky_tokyo")
+ambient_light_source = 3
+ambient_light_color = Color(0.16, 0.18, 0.28, 1)
+ambient_light_energy = 0.48
+ambient_light_sky_contribution = 0.65
+reflected_light_source = 2
+tonemap_mode = 2
+tonemap_exposure = 1.08
+tonemap_white = 5.2
+glow_enabled = true
+glow_intensity = 0.32
+glow_bloom = 0.08
+glow_hdr_threshold = 1.2
+fog_enabled = true
+fog_light_color = Color(0.09, 0.09, 0.19, 1)
+fog_density = 0.0011
+
+[node name="TokyoCenterLevel" type="Node3D"]
+script = ExtResource("1_builder")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_tokyo")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.321394, 0.383022, 0, 0.766044, 0.642788, -0.5, -0.55667, 0.663414, 0, 120, 0)
+light_color = Color(0.7, 0.8, 0.98, 1)
+light_energy = 0.58
+shadow_enabled = true
+shadow_bias = 0.02
+directional_shadow_max_distance = 320.0
+
+[node name="DriftCar" parent="." instance=ExtResource("2_car")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 52)

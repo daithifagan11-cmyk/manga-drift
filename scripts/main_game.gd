@@ -48,14 +48,19 @@ func _resolve_map_and_cars() -> void:
 			car2_scene_path = "res://scenes/drift_car.tscn"
 
 func _setup_split_screen() -> void:
-	# 1. Enable own world, 3D audio listeners, and Chromebook-friendly resolution scaling
+	var is_tokyo := level_scene_path.contains("tokyo")
+	# 1. Enable own world & 3D audio listeners (keep full detail on Central Tokyo)
 	sub_viewport1.own_world_3d = true
 	sub_viewport1.audio_listener_enable_3d = true
 	sub_viewport1.audio_listener_enable_2d = true
 	sub_viewport2.audio_listener_enable_3d = true
 	sub_viewport2.audio_listener_enable_2d = true
-	WebPerfUtils.configure_split_screen_viewport(sub_viewport1)
-	WebPerfUtils.configure_split_screen_viewport(sub_viewport2)
+	if is_tokyo:
+		sub_viewport1.scaling_3d_scale = 1.0
+		sub_viewport2.scaling_3d_scale = 1.0
+	else:
+		WebPerfUtils.configure_split_screen_viewport(sub_viewport1)
+		WebPerfUtils.configure_split_screen_viewport(sub_viewport2)
 
 	# 2. Instantiate Level in SubViewport1
 	if not ResourceLoader.exists(level_scene_path):
@@ -63,7 +68,8 @@ func _setup_split_screen() -> void:
 	var level_scene = load(level_scene_path) as PackedScene
 	var level = level_scene.instantiate()
 	sub_viewport1.add_child(level)
-	WebPerfUtils.optimize_scene_for_web(level)
+	if not is_tokyo:
+		WebPerfUtils.optimize_scene_for_web(level)
 
 	# 3. Share world_3d with SubViewport2
 	sub_viewport2.world_3d = sub_viewport1.find_world_3d()
@@ -88,6 +94,12 @@ func _setup_split_screen() -> void:
 		var basis_facing := Basis(Vector3.UP, -PI * 0.5)
 		car1_tf = Transform3D(basis_facing, p1_pos)
 		car2_tf = Transform3D(basis_facing, p2_pos)
+	elif is_tokyo:
+		# Central Tokyo Shinjuku Avenue facing -Z into Shibuya Crossing
+		var p1_pos := Vector3(-3.2, 0.85, 52.0)
+		var p2_pos := Vector3(3.2, 0.85, 52.0)
+		car1_tf = Transform3D(Basis.IDENTITY, p1_pos)
+		car2_tf = Transform3D(Basis.IDENTITY, p2_pos)
 	elif is_industrial:
 		# Industrial tarmac compound facing -Z
 		var p1_pos := Vector3(-3.5, 1.0, 60.0)
@@ -102,21 +114,43 @@ func _setup_split_screen() -> void:
 		car2_tf = Transform3D(Basis.IDENTITY, p2_pos)
 
 	# Car 1: Player 1 (WASD / Gamepad 0)
+	var p1_loadout = Engine.get_meta("p1_loadout") if Engine.has_meta("p1_loadout") else null
+	if p1_loadout is Dictionary and p1_loadout.has("scene_path"):
+		car1_scene_path = str(p1_loadout["scene_path"])
 	var c1_scene = load(car1_scene_path) as PackedScene
 	car1 = c1_scene.instantiate() as DriftCar
 	car1.name = "Player1Car"
 	car1.player_id = 1
 	car1.is_split_screen = true
+	if p1_loadout is Dictionary:
+		if p1_loadout.has("speed_tier"):
+			car1.override_speed_tier = int(p1_loadout["speed_tier"])
+		if p1_loadout.has("turbo_stage"):
+			car1.override_turbo_stage = int(p1_loadout["turbo_stage"])
+		if p1_loadout.has("widebody"):
+			car1.override_widebody = 1 if bool(p1_loadout["widebody"]) else 0
 	level.add_child(car1)
 	car1.global_transform = car1_tf
 	car1.spawn_transform = car1_tf
 
 	# Car 2: Player 2 (Arrow keys / Gamepad 1)
+	var p2_loadout = Engine.get_meta("p2_loadout") if Engine.has_meta("p2_loadout") else null
+	if p2_loadout is Dictionary and p2_loadout.has("scene_path"):
+		car2_scene_path = str(p2_loadout["scene_path"])
 	var c2_scene = load(car2_scene_path) as PackedScene
 	car2 = c2_scene.instantiate() as DriftCar
 	car2.name = "Player2Car"
 	car2.player_id = 2
 	car2.is_split_screen = true
+	if p2_loadout is Dictionary:
+		if p2_loadout.has("scene_path"):
+			pass
+		if p2_loadout.has("speed_tier"):
+			car2.override_speed_tier = int(p2_loadout["speed_tier"])
+		if p2_loadout.has("turbo_stage"):
+			car2.override_turbo_stage = int(p2_loadout["turbo_stage"])
+		if p2_loadout.has("widebody"):
+			car2.override_widebody = 1 if bool(p2_loadout["widebody"]) else 0
 	level.add_child(car2)
 	car2.global_transform = car2_tf
 	car2.spawn_transform = car2_tf
